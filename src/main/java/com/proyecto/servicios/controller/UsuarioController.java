@@ -2,12 +2,15 @@ package com.proyecto.servicios.controller;
 
 import com.proyecto.servicios.model.GenericResponse;
 import com.proyecto.servicios.model.cliente.PasswordUpdateRequest;
+import com.proyecto.servicios.model.cliente.TotpConfirmarRequest;
+import com.proyecto.servicios.model.cliente.TotpIniciarRequest;
 import com.proyecto.servicios.service.UsuarioService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -50,5 +53,19 @@ public class UsuarioController {
     public ResponseEntity<GenericResponse> reactivarMiUsuario(Authentication authentication) {
         return ResponseEntity.ok(GenericResponse.ok("Usuario reactivado correctamente.",
                 usuarioService.reactivarMiUsuario(authentication.getName())));
+    }
+
+    @PostMapping("/me/totp/iniciar")
+    public ResponseEntity<GenericResponse> iniciarReconfiguracionTotp(Authentication authentication,
+                                                                      @Valid @RequestBody TotpIniciarRequest request) {
+        return ResponseEntity.ok(GenericResponse.ok("Clave de app autenticadora generada correctamente.",
+                usuarioService.iniciarReconfiguracionTotp(authentication.getName(), request)));
+    }
+
+    @PostMapping("/me/totp/confirmar")
+    public ResponseEntity<GenericResponse> confirmarReconfiguracionTotp(Authentication authentication,
+                                                                        @Valid @RequestBody TotpConfirmarRequest request) {
+        return ResponseEntity.ok(GenericResponse.ok("App de autenticación vinculada correctamente.",
+                usuarioService.confirmarReconfiguracionTotp(authentication.getName(), request)));
     }
 }

@@ -23,5 +23,7 @@ public interface AdminService {
 
     AdminUsuarioItemResponse forzarCierreSesion(UUID idCliente);
 
+    AdminUsuarioItemResponse reiniciarTotp(UUID idCliente);
+
     CuentaSaldoResponse abonarSaldoACuenta(AdminAbonoCuentaRequest request, String correoAdmin);
 }

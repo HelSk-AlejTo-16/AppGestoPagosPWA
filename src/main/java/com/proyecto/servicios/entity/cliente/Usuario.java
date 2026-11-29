@@ -61,6 +61,18 @@ public class Usuario {
     @Column(name = "expiracion_2fa")
     private OffsetDateTime expiracion2fa;
 
+    @Column(name = "totp_secret", length = 128)
+    private String totpSecret;
+
+    @Column(name = "totp_secret_pendiente", length = 128)
+    private String totpSecretPendiente;
+
+    @Column(name = "totp_habilitado", nullable = false)
+    private boolean totpHabilitado = false;
+
+    @Column(name = "totp_configurado_en")
+    private OffsetDateTime totpConfiguradoEn;
+
     @Column(name = "id_sesion_activa", length = 100)
     private String idSesionActiva;
 

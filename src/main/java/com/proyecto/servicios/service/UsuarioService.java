@@ -1,6 +1,9 @@
 package com.proyecto.servicios.service;
 
 import com.proyecto.servicios.model.cliente.PasswordUpdateRequest;
+import com.proyecto.servicios.model.cliente.TotpConfirmarRequest;
+import com.proyecto.servicios.model.cliente.TotpIniciarRequest;
+import com.proyecto.servicios.model.cliente.TotpSetupResponse;
 import com.proyecto.servicios.model.cliente.UsuarioResponse;
 
 import java.util.UUID;
@@ -22,4 +25,8 @@ public interface UsuarioService {
     void desactivarMiUsuario(String correoAutenticado);
 
     UsuarioResponse reactivarMiUsuario(String correoAutenticado);
+
+    TotpSetupResponse iniciarReconfiguracionTotp(String correoAutenticado, TotpIniciarRequest request);
+
+    UsuarioResponse confirmarReconfiguracionTotp(String correoAutenticado, TotpConfirmarRequest request);
 }

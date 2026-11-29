@@ -15,6 +15,7 @@ import com.proyecto.servicios.model.cliente.Verificar2faRequest;
 import com.proyecto.servicios.repositorys.cliente.UsuarioRepository;
 import com.proyecto.servicios.service.EmailService;
 import com.proyecto.servicios.service.JwtService;
+import com.proyecto.servicios.util.TotpUtils;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -51,7 +52,7 @@ class AuthServiceImplTest {
     private AuthServiceImpl authService;
 
     @Test
-    @DisplayName("Paso 1 Login: Genera ticket temporal y código 2FA de 6 dígitos")
+    @DisplayName("Paso 1 Login: En el primer acceso genera secreto TOTP y exige vincular app de autenticación")
     void login_generaTicket2FAConCredencialesValidas() {
         Usuario usuario = usuarioActivo();
         when(usuarioRepository.findByCorreoIgnoreCase("cliente@example.com")).thenReturn(Optional.of(usuario));
@@ -64,27 +65,35 @@ class AuthServiceImplTest {
         assertEquals("ticket-2fa-temp", response.token());
         assertEquals("2FA_TICKET", response.tipo());
         assertEquals("2FA_PENDING", response.modoAcceso());
+        assertEquals("TOTP_SETUP", response.metodo2fa());
+        assertTrue(response.requiereConfigurarTotp());
+        assertNotNull(response.totpOtpAuthUri());
+        assertTrue(response.totpOtpAuthUri().startsWith("otpauth://totp/"));
+        assertNotNull(response.totpSecretoManual());
+        assertNotNull(usuario.getTotpSecret());
+        assertFalse(usuario.isTotpHabilitado());
         assertNull(response.codigoOtpSimulado());
-        assertNotNull(usuario.getCodigo2fa());
-        assertEquals(6, usuario.getCodigo2fa().length());
-        assertNotNull(usuario.getExpiracion2fa());
     }
 
     @Test
-    @DisplayName("Paso 1 Login: Oculta codigoOtpSimulado cuando el correo 2FA se envía exitosamente")
-    void login_ocultaCodigoSimuladoCuandoCorreoSeEnviaExitosamente() {
+    @DisplayName("Paso 1 Login: Cuando TOTP ya está habilitado oculta secreto/QR y pide código de la app")
+    void login_ocultaSecretoCuandoTotpYaEstaHabilitado() {
         Usuario usuario = usuarioActivo();
+        usuario.setTotpSecret(TotpUtils.generarSecretoBase32());
+        usuario.setTotpHabilitado(true);
+
         when(usuarioRepository.findByCorreoIgnoreCase("cliente@example.com")).thenReturn(Optional.of(usuario));
         when(passwordEncoder.matches("Secreta1!", "hash")).thenReturn(true);
         when(jwtService.generarTicket2FA("cliente@example.com", "ESCRITORIO")).thenReturn("ticket-2fa-pc");
-        when(emailService.enviarCodigo2fa(eq("cliente@example.com"), anyString(), eq("ESCRITORIO")))
-                .thenReturn(true);
 
         LoginResponse response = authService.login(new LoginRequest("cliente@example.com", "Secreta1!", "ESCRITORIO"));
 
         assertTrue(response.requiere2fa());
+        assertEquals("TOTP", response.metodo2fa());
+        assertFalse(response.requiereConfigurarTotp());
+        assertNull(response.totpOtpAuthUri());
+        assertNull(response.totpSecretoManual());
         assertNull(response.codigoOtpSimulado());
-        verify(emailService).enviarCodigo2fa(eq("cliente@example.com"), anyString(), eq("ESCRITORIO"));
     }
 
     @Test
@@ -120,11 +129,13 @@ class AuthServiceImplTest {
     }
 
     @Test
-    @DisplayName("Paso 2 Verificar 2FA: Con código correcto entrega token JWT final y registra sesión única")
+    @DisplayName("Paso 2 Verificar 2FA: Con código TOTP correcto habilita TOTP, entrega JWT final y registra sesión única")
     void verificar2fa_exitoso() {
         Usuario usuario = usuarioActivo();
-        usuario.setCodigo2fa("123456");
-        usuario.setExpiracion2fa(OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(5));
+        String secreto = TotpUtils.generarSecretoBase32();
+        usuario.setTotpSecret(secreto);
+        usuario.setTotpHabilitado(false);
+        String codigoActual = TotpUtils.generarCodigoActual(secreto);
 
         when(jwtService.esToken2FA("ticket-2fa")).thenReturn(true);
         when(jwtService.extraerCorreo("ticket-2fa")).thenReturn("cliente@example.com");
@@ -134,11 +145,13 @@ class AuthServiceImplTest {
                 .thenReturn("token-final-jwt");
         when(jwtService.getExpiracionEnSegundos()).thenReturn(3600L);
 
-        LoginResponse response = authService.verificar2fa(new Verificar2faRequest("ticket-2fa", "123456", false));
+        LoginResponse response = authService.verificar2fa(new Verificar2faRequest("ticket-2fa", codigoActual, false));
 
         assertFalse(response.requiere2fa());
         assertEquals("token-final-jwt", response.token());
         assertEquals("FULL", response.modoAcceso());
+        assertTrue(usuario.isTotpHabilitado());
+        assertNotNull(usuario.getTotpConfiguradoEn());
         assertNotNull(usuario.getIdSesionActiva());
         assertEquals("MOVIL", usuario.getPlataformaActiva());
         assertNull(usuario.getCodigo2fa());
@@ -148,10 +161,12 @@ class AuthServiceImplTest {
     @DisplayName("Paso 2 Verificar 2FA: Si hay sesión previa y no se forzó cierre, arroja BusinessConflictException")
     void verificar2fa_conflictoSesionPreviaSinForzar() {
         Usuario usuario = usuarioActivo();
-        usuario.setCodigo2fa("123456");
-        usuario.setExpiracion2fa(OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(5));
+        String secreto = TotpUtils.generarSecretoBase32();
+        usuario.setTotpSecret(secreto);
+        usuario.setTotpHabilitado(true);
         usuario.setIdSesionActiva("sesion-movil");
         usuario.setPlataformaActiva("MOVIL");
+        String codigoActual = TotpUtils.generarCodigoActual(secreto);
 
         when(jwtService.esToken2FA("ticket-web")).thenReturn(true);
         when(jwtService.extraerCorreo("ticket-web")).thenReturn("cliente@example.com");
@@ -159,7 +174,7 @@ class AuthServiceImplTest {
         when(usuarioRepository.findByCorreoIgnoreCase("cliente@example.com")).thenReturn(Optional.of(usuario));
 
         BusinessConflictException ex = assertThrows(BusinessConflictException.class, () ->
-                authService.verificar2fa(new Verificar2faRequest("ticket-web", "123456", false)));
+                authService.verificar2fa(new Verificar2faRequest("ticket-web", codigoActual, false)));
 
         assertEquals("SESION_ACTIVA_PREVIA", ex.getCodigo());
         assertTrue(ex.getMessage().contains("MOVIL"));
@@ -169,10 +184,12 @@ class AuthServiceImplTest {
     @DisplayName("Paso 2 Verificar 2FA: Si forzarCierre es true, sustituye la sesión anterior por la nueva")
     void verificar2fa_forzarCierreSustituyeSesion() {
         Usuario usuario = usuarioActivo();
-        usuario.setCodigo2fa("123456");
-        usuario.setExpiracion2fa(OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(5));
+        String secreto = TotpUtils.generarSecretoBase32();
+        usuario.setTotpSecret(secreto);
+        usuario.setTotpHabilitado(true);
         usuario.setIdSesionActiva("sesion-movil-antigua");
         usuario.setPlataformaActiva("MOVIL");
+        String codigoActual = TotpUtils.generarCodigoActual(secreto);
 
         when(jwtService.esToken2FA("ticket-web")).thenReturn(true);
         when(jwtService.extraerCorreo("ticket-web")).thenReturn("cliente@example.com");
@@ -182,7 +199,7 @@ class AuthServiceImplTest {
                 .thenReturn("nuevo-token-web");
         when(jwtService.getExpiracionEnSegundos()).thenReturn(3600L);
 
-        LoginResponse response = authService.verificar2fa(new Verificar2faRequest("ticket-web", "123456", true));
+        LoginResponse response = authService.verificar2fa(new Verificar2faRequest("ticket-web", codigoActual, true));
 
         assertEquals("nuevo-token-web", response.token());
         assertEquals("WEB", usuario.getPlataformaActiva());
@@ -190,84 +207,69 @@ class AuthServiceImplTest {
     }
 
     @Test
-    @DisplayName("Paso 2 Verificar 2FA: Rechaza código incorrecto")
+    @DisplayName("Paso 2 Verificar 2FA: Rechaza código TOTP incorrecto")
     void verificar2fa_codigoIncorrecto() {
         Usuario usuario = usuarioActivo();
-        usuario.setCodigo2fa("123456");
-        usuario.setExpiracion2fa(OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(5));
+        String secreto = TotpUtils.generarSecretoBase32();
+        usuario.setTotpSecret(secreto);
+        usuario.setTotpHabilitado(true);
+        String codigoIncorrecto = TotpUtils.generarCodigoActual(secreto).equals("000000") ? "111111" : "000000";
 
         when(jwtService.esToken2FA("ticket-2fa")).thenReturn(true);
         when(jwtService.extraerCorreo("ticket-2fa")).thenReturn("cliente@example.com");
         when(usuarioRepository.findByCorreoIgnoreCase("cliente@example.com")).thenReturn(Optional.of(usuario));
 
         AccesoNoAutorizadoException ex = assertThrows(AccesoNoAutorizadoException.class, () ->
-                authService.verificar2fa(new Verificar2faRequest("ticket-2fa", "999999", false)));
+                authService.verificar2fa(new Verificar2faRequest("ticket-2fa", codigoIncorrecto, false)));
 
         assertEquals("CODIGO_INVALIDO", ex.getCodigo());
         assertEquals(1, usuario.getIntentosFallidos());
     }
 
     @Test
-    @DisplayName("Paso 2 Verificar 2FA: Bloquea la cuenta e invalida el OTP al tercer intento fallido")
+    @DisplayName("Paso 2 Verificar 2FA: Bloquea la cuenta al tercer intento TOTP fallido")
     void verificar2fa_bloqueaTrasTresIntentos() {
         Usuario usuario = usuarioActivo();
-        usuario.setCodigo2fa("123456");
-        usuario.setExpiracion2fa(OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(5));
+        String secreto = TotpUtils.generarSecretoBase32();
+        usuario.setTotpSecret(secreto);
+        usuario.setTotpHabilitado(true);
         usuario.setIntentosFallidos(2);
+        String codigoIncorrecto = TotpUtils.generarCodigoActual(secreto).equals("000000") ? "111111" : "000000";
 
         when(jwtService.esToken2FA("ticket-2fa")).thenReturn(true);
         when(jwtService.extraerCorreo("ticket-2fa")).thenReturn("cliente@example.com");
         when(usuarioRepository.findByCorreoIgnoreCase("cliente@example.com")).thenReturn(Optional.of(usuario));
 
         AccesoNoAutorizadoException ex = assertThrows(AccesoNoAutorizadoException.class, () ->
-                authService.verificar2fa(new Verificar2faRequest("ticket-2fa", "000000", false)));
+                authService.verificar2fa(new Verificar2faRequest("ticket-2fa", codigoIncorrecto, false)));
 
         assertEquals("CODIGO_BLOQUEADO", ex.getCodigo());
         assertEquals(403, ex.getStatus());
-        assertNull(usuario.getCodigo2fa());
-        assertNull(usuario.getExpiracion2fa());
         assertNotNull(usuario.getFechaBloqueo());
         verify(usuarioRepository).save(usuario);
     }
 
     @Test
-    @DisplayName("Reenviar 2FA: Genera nuevo código cuando ya pasó el enfriamiento de 30s")
+    @DisplayName("Reenviar 2FA: Renueva ticket temporal manteniendo modo TOTP sin exponer secreto si ya está activo")
     void reenviar2fa_exitosoTrasCooldown() {
         Usuario usuario = usuarioActivo();
-        usuario.setExpiracion2fa(OffsetDateTime.now(ZoneOffset.UTC).plusSeconds(200));
+        usuario.setTotpSecret(TotpUtils.generarSecretoBase32());
+        usuario.setTotpHabilitado(true);
 
         when(jwtService.esToken2FA("ticket-2fa")).thenReturn(true);
         when(jwtService.extraerCorreo("ticket-2fa")).thenReturn("cliente@example.com");
         when(jwtService.extraerPlataforma("ticket-2fa")).thenReturn("MOVIL");
         when(usuarioRepository.findByCorreoIgnoreCase("cliente@example.com")).thenReturn(Optional.of(usuario));
         when(jwtService.generarTicket2FA("cliente@example.com", "MOVIL")).thenReturn("nuevo-ticket-2fa");
-        when(emailService.enviarCodigo2fa(eq("cliente@example.com"), anyString(), eq("MOVIL"))).thenReturn(true);
 
         LoginResponse response = authService.reenviar2fa(new Reenviar2faRequest("ticket-2fa"));
 
         assertTrue(response.requiere2fa());
         assertEquals("nuevo-ticket-2fa", response.token());
+        assertEquals("TOTP", response.metodo2fa());
+        assertFalse(response.requiereConfigurarTotp());
+        assertNull(response.totpOtpAuthUri());
         assertNull(response.codigoOtpSimulado());
-        assertEquals(0, usuario.getIntentosFallidos());
-        verify(usuarioRepository).save(usuario);
-    }
-
-    @Test
-    @DisplayName("Reenviar 2FA: Rechaza con HTTP 429 si no han pasado 30 segundos")
-    void reenviar2fa_rechazaDentroDeCooldown() {
-        Usuario usuario = usuarioActivo();
-        usuario.setExpiracion2fa(OffsetDateTime.now(ZoneOffset.UTC).plusSeconds(290));
-
-        when(jwtService.esToken2FA("ticket-2fa")).thenReturn(true);
-        when(jwtService.extraerCorreo("ticket-2fa")).thenReturn("cliente@example.com");
-        when(jwtService.extraerPlataforma("ticket-2fa")).thenReturn("MOVIL");
-        when(usuarioRepository.findByCorreoIgnoreCase("cliente@example.com")).thenReturn(Optional.of(usuario));
-
-        AccesoNoAutorizadoException ex = assertThrows(AccesoNoAutorizadoException.class, () ->
-                authService.reenviar2fa(new Reenviar2faRequest("ticket-2fa")));
-
-        assertEquals("REENVIO_DEMASIADO_PRONTO", ex.getCodigo());
-        assertEquals(429, ex.getStatus());
     }
 
     @Test

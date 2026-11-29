@@ -249,6 +249,23 @@ public class AdminServiceImpl implements AdminService {
 
     @Override
     @Transactional
+    public AdminUsuarioItemResponse reiniciarTotp(UUID idCliente) {
+        Cliente cliente = obtenerClienteConRelaciones(idCliente);
+        Usuario usuario = obtenerUsuarioObligatorio(cliente);
+
+        usuario.setTotpHabilitado(false);
+        usuario.setTotpSecret(null);
+        usuario.setTotpSecretPendiente(null);
+        usuario.setTotpConfiguradoEn(null);
+        limpiarSesionActiva(usuario);
+        usuarioRepository.save(usuario);
+
+        log.info("App de autenticación (TOTP) reiniciada administrativamente para cliente {}", idCliente);
+        return mapearUsuario(cliente, obtenerCuentasCliente(cliente), OffsetDateTime.now());
+    }
+
+    @Override
+    @Transactional
     public CuentaSaldoResponse abonarSaldoACuenta(AdminAbonoCuentaRequest request, String correoAdmin) {
         if (request == null) {
             throw new ErrorValidacionException("Los datos del abono son obligatorios.");
@@ -347,7 +364,8 @@ public class AdminServiceImpl implements AdminService {
                 cliente.getRfc(),
                 contacto != null ? contacto.getTelefonoMovil() : null,
                 cliente.getCreadoEn(),
-                cuentasResponse
+                cuentasResponse,
+                usuario != null && usuario.isTotpHabilitado()
         );
     }
 }

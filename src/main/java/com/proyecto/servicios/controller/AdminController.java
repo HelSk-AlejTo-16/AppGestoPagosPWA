@@ -85,6 +85,14 @@ public class AdminController {
         ));
     }
 
+    @PostMapping("/usuarios/{idCliente}/reiniciar-totp")
+    public ResponseEntity<GenericResponse> reiniciarTotp(@PathVariable UUID idCliente) {
+        return ResponseEntity.ok(GenericResponse.ok(
+                "App autenticadora reiniciada correctamente.",
+                adminService.reiniciarTotp(idCliente)
+        ));
+    }
+
     @PostMapping("/cuentas/abonar")
     public ResponseEntity<GenericResponse> abonarSaldoACuenta(
             @Valid @RequestBody AdminAbonoCuentaRequest request,

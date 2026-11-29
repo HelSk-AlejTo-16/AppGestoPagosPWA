@@ -61,7 +61,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/usuarios/me")
                         .hasAnyAuthority("ROLE_USER", "ROLE_ADMIN", "ROLE_RECOVERY")
                         .requestMatchers(HttpMethod.PUT, "/usuarios/me/reactivar").hasAuthority("ROLE_RECOVERY")
-                        .requestMatchers("/usuarios/me", "/usuarios/me/password")
+                        .requestMatchers("/usuarios/me", "/usuarios/me/password", "/usuarios/me/totp/**")
                         .hasAnyAuthority("ROLE_USER", "ROLE_ADMIN")
                         .requestMatchers("/clientes/me").hasAnyAuthority("ROLE_USER", "ROLE_ADMIN")
 

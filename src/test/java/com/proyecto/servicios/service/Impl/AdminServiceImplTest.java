@@ -232,6 +232,25 @@ class AdminServiceImplTest {
     }
 
     @Test
+    void reiniciarTotp_limpiaSecretoYHabilitacionYCierraSesion() {
+        usuario.setTotpHabilitado(true);
+        usuario.setTotpSecret("JBSWY3DPEHPK3PXP");
+        usuario.setTotpSecretPendiente("JBSWY3DPEHPK3PXQ");
+        usuario.setTotpConfiguradoEn(OffsetDateTime.now().minusDays(1));
+        when(clienteRepository.findWithRelationsByIdPersona(idCliente)).thenReturn(Optional.of(cliente));
+
+        AdminUsuarioItemResponse res = adminService.reiniciarTotp(idCliente);
+
+        assertFalse(res.totpHabilitado());
+        assertFalse(usuario.isTotpHabilitado());
+        assertNull(usuario.getTotpSecret());
+        assertNull(usuario.getTotpSecretPendiente());
+        assertNull(usuario.getTotpConfiguradoEn());
+        assertNull(usuario.getIdSesionActiva());
+        verify(usuarioRepository).save(usuario);
+    }
+
+    @Test
     void abonarSaldoACuenta_delegaConEsAdminTrue() {
         CuentaSaldoResponse esperado = new CuentaSaldoResponse("12345678901234567890", new BigDecimal("750.00"));
         when(cuentaService.depositar(any(CuentaDepositoRequest.class), eq("admin@ejemplo.com"), eq(true)))
