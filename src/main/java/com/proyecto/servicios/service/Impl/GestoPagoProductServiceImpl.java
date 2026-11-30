@@ -449,21 +449,21 @@ public class GestoPagoProductServiceImpl implements GestoPagoProductService {
         byte[] logoObtenido = null;
         String fuente = "LOCAL_PNG";
 
-        // 2. Intentar obtener directamente de GestoPago
+        // 2. Intentar obtener directamente el PNG oficial de GestoPago (/sistema/images/gestopago/servicios/{idServicio}.png)
         if (idServicio != null && idServicio > 0) {
             try {
-                String bearer = obtenerBearerToken();
-                try (feign.Response gpResp = productClient.getServiceLogo(bearer, idServicio)) {
+                try (feign.Response gpResp = productClient.getServiceLogo(idServicio)) {
                     if (gpResp != null && gpResp.status() == 200 && gpResp.body() != null) {
                         var contentTypes = gpResp.headers().getOrDefault("content-type", List.of());
-                        boolean esImagen = contentTypes.stream()
+                        boolean headerEsImagen = contentTypes.stream()
                                 .anyMatch(ct -> ct != null && ct.toLowerCase(Locale.ROOT).startsWith("image/"));
-                        if (esImagen) {
-                            byte[] bytes = gpResp.body().asInputStream().readAllBytes();
-                            if (bytes.length > 0) {
-                                logoObtenido = bytes;
-                                fuente = "GESTOPAGO";
-                            }
+                        byte[] bytes = gpResp.body().asInputStream().readAllBytes();
+                        boolean magicEsImagen = bytes.length >= 4
+                                && (((bytes[0] & 0xFF) == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G')
+                                || ((bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xD8));
+                        if (bytes.length > 0 && (headerEsImagen || magicEsImagen)) {
+                            logoObtenido = bytes;
+                            fuente = "GESTOPAGO";
                         }
                     }
                 }
