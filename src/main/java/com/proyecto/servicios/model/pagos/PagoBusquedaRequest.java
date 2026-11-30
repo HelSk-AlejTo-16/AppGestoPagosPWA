@@ -1,9 +1,11 @@
 package com.proyecto.servicios.model.pagos;
 
 import com.proyecto.servicios.entity.pagos.EstadoPagoServicio;
+import com.proyecto.servicios.model.cliente.TextoSeguro;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 
 /**
  * Criterios de búsqueda para el historial de pagos de servicios.
@@ -15,12 +17,20 @@ public record PagoBusquedaRequest(
 
         EstadoPagoServicio estado,
 
+        @Size(max = 60, message = "El UPC no puede exceder 60 caracteres.")
+        @TextoSeguro
         String upc,
 
+        @Size(max = 60, message = "La referencia no puede exceder 60 caracteres.")
+        @TextoSeguro
         String referencia,
 
+        @Size(max = 30, message = "El identificador de servicio no puede exceder 30 caracteres.")
+        @TextoSeguro
         String idServicio,
 
+        @Size(max = 30, message = "El identificador de producto no puede exceder 30 caracteres.")
+        @TextoSeguro
         String idProducto,
 
         @Min(value = 0, message = "La página debe ser mayor o igual a 0.")

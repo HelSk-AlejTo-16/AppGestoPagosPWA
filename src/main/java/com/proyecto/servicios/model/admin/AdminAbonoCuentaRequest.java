@@ -1,5 +1,6 @@
 package com.proyecto.servicios.model.admin;
 
+import com.proyecto.servicios.model.cliente.TextoSeguro;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
@@ -20,6 +21,7 @@ public record AdminAbonoCuentaRequest(
         BigDecimal monto,
 
         @Size(max = 100, message = "El concepto no puede exceder 100 caracteres.")
+        @TextoSeguro
         String concepto
 ) {
 }

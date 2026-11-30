@@ -22,6 +22,7 @@ import com.proyecto.servicios.repositorys.cliente.UsuarioRepository;
 import com.proyecto.servicios.repositorys.pagos.PagoServicioRepository;
 import com.proyecto.servicios.service.AdminService;
 import com.proyecto.servicios.service.CuentaService;
+import com.proyecto.servicios.util.InputSanitizer;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
@@ -100,25 +101,34 @@ public class AdminServiceImpl implements AdminService {
                 ? new AdminUsuarioBusquedaRequest(null, null, null, null, 0, 15)
                 : criterios;
 
+        String busquedaLimpia = InputSanitizer.sanitizarTexto(filtro.busqueda());
+        if (busquedaLimpia != null && InputSanitizer.contieneCargaMaliciosa(busquedaLimpia)) {
+            throw new ErrorValidacionException("El criterio de búsqueda contiene caracteres o secuencias no permitidas.");
+        }
+
         OffsetDateTime ahora = OffsetDateTime.now();
         Specification<Cliente> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             Join<Cliente, Usuario> usuarioJoin = root.join("usuario", JoinType.LEFT);
             Join<Cliente, Contacto> contactoJoin = root.join("contacto", JoinType.LEFT);
 
-            if (filtro.busqueda() != null && !filtro.busqueda().isBlank()) {
-                String[] terminos = filtro.busqueda().trim().toLowerCase(Locale.ROOT).split("\\s+");
+            if (busquedaLimpia != null && !busquedaLimpia.isBlank()) {
+                String[] terminos = busquedaLimpia.toLowerCase(Locale.ROOT).split("\\s+");
                 for (String termino : terminos) {
-                    String patron = "%" + termino + "%";
+                    String escapado = termino
+                            .replace("\\", "\\\\")
+                            .replace("%", "\\%")
+                            .replace("_", "\\_");
+                    String patron = "%" + escapado + "%";
                     predicates.add(cb.or(
-                            cb.like(cb.lower(cb.coalesce(root.get("nombre"), "")), patron),
-                            cb.like(cb.lower(cb.coalesce(root.get("segundoNombre"), "")), patron),
-                            cb.like(cb.lower(cb.coalesce(root.get("apellidoPaterno"), "")), patron),
-                            cb.like(cb.lower(cb.coalesce(root.get("apellidoMaterno"), "")), patron),
-                            cb.like(cb.lower(cb.coalesce(root.get("curp"), "")), patron),
-                            cb.like(cb.lower(cb.coalesce(root.get("rfc"), "")), patron),
-                            cb.like(cb.lower(cb.coalesce(usuarioJoin.get("correo"), "")), patron),
-                            cb.like(cb.lower(cb.coalesce(contactoJoin.get("telefonoMovil"), "")), patron)
+                            cb.like(cb.lower(cb.coalesce(root.get("nombre"), "")), patron, '\\'),
+                            cb.like(cb.lower(cb.coalesce(root.get("segundoNombre"), "")), patron, '\\'),
+                            cb.like(cb.lower(cb.coalesce(root.get("apellidoPaterno"), "")), patron, '\\'),
+                            cb.like(cb.lower(cb.coalesce(root.get("apellidoMaterno"), "")), patron, '\\'),
+                            cb.like(cb.lower(cb.coalesce(root.get("curp"), "")), patron, '\\'),
+                            cb.like(cb.lower(cb.coalesce(root.get("rfc"), "")), patron, '\\'),
+                            cb.like(cb.lower(cb.coalesce(usuarioJoin.get("correo"), "")), patron, '\\'),
+                            cb.like(cb.lower(cb.coalesce(contactoJoin.get("telefonoMovil"), "")), patron, '\\')
                     ));
                 }
             }

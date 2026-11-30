@@ -1,5 +1,6 @@
 package com.proyecto.servicios.model.admin;
 
+import com.proyecto.servicios.model.cliente.TextoSeguro;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
@@ -7,6 +8,7 @@ import jakarta.validation.constraints.Size;
 
 public record AdminUsuarioBusquedaRequest(
         @Size(max = 100, message = "La búsqueda no puede exceder 100 caracteres.")
+        @TextoSeguro
         String busqueda,
 
         Boolean activo,

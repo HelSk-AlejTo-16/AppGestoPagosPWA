@@ -6,6 +6,7 @@ import com.proyecto.servicios.entity.cliente.CuentaBancaria;
 import com.proyecto.servicios.entity.cliente.Usuario;
 import com.proyecto.servicios.entity.pagos.EstadoPagoServicio;
 import com.proyecto.servicios.exception.BusinessConflictException;
+import com.proyecto.servicios.exception.ErrorValidacionException;
 import com.proyecto.servicios.model.admin.AdminAbonoCuentaRequest;
 import com.proyecto.servicios.model.admin.AdminResumenResponse;
 import com.proyecto.servicios.model.admin.AdminUsuarioBusquedaRequest;
@@ -162,6 +163,16 @@ class AdminServiceImplTest {
         assertTrue(item.bloqueado());
         assertEquals(1, item.cuentas().size());
         assertEquals("12345678901234567890", item.cuentas().get(0).numeroCuenta());
+    }
+
+    @Test
+    void buscarUsuarios_rechazaCargaMaliciosaEnBusqueda() {
+        assertThrows(
+                ErrorValidacionException.class,
+                () -> adminService.buscarUsuarios(
+                        new AdminUsuarioBusquedaRequest("'; DROP TABLE usuarios;--", null, null, null, 0, 10)
+                )
+        );
     }
 
     @Test
