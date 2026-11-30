@@ -3,22 +3,31 @@ package com.proyecto.servicios.service.Impl;
 import com.proyecto.servicios.client.GestoPagoProductClient;
 import com.proyecto.servicios.entity.gestopago.ProductoDocument;
 import com.proyecto.servicios.entity.gestopago.ProductoEntity;
+import com.proyecto.servicios.entity.gestopago.ServicioLogoEntity;
 import com.proyecto.servicios.exception.CatalogUnavailableException;
 import com.proyecto.servicios.model.gestopago.GestoPagoProductResponse;
 import com.proyecto.servicios.model.gestopago.ProductoBusquedaRequest;
 import com.proyecto.servicios.repositorys.gestopago.ProductoMongoRepository;
 import com.proyecto.servicios.repositorys.gestopago.ProductoPostgresRepository;
+import com.proyecto.servicios.repositorys.gestopago.ServicioLogoRepository;
 import com.proyecto.servicios.service.GestoPagoTokenService;
 import com.proyecto.servicios.service.NotificationService;
+import feign.Request;
+import feign.Response;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -44,6 +53,9 @@ class GestoPagoProductServiceImplTest {
 
     @Mock
     private NotificationService notificationService;
+
+    @Mock
+    private ServicioLogoRepository servicioLogoRepository;
 
     @InjectMocks
     private GestoPagoProductServiceImpl productService;
@@ -252,5 +264,58 @@ class GestoPagoProductServiceImplTest {
         assertEquals(2, pagServicios.totalPaginas());
         assertEquals(1, pagServicios.contenido().size());
         assertEquals("CFE", pagServicios.contenido().get(0).servicio());
+    }
+
+    @Test
+    @DisplayName("Debe devolver logo desde PostgreSQL sin invocar getServiceLogo externo cuando ya existe en BD")
+    void getServiceLogo_existenteEnBd_noConsultaGestoPago() {
+        byte[] logoGuardado = new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 1, 2, 3};
+        ServicioLogoEntity entity = new ServicioLogoEntity();
+        entity.setIdServicio(2284);
+        entity.setNombreServicio("ABIB");
+        entity.setContentType("image/png");
+        entity.setLogoData(logoGuardado);
+
+        when(servicioLogoRepository.findById(2284)).thenReturn(Optional.of(entity));
+
+        byte[] resultado = productService.getServiceLogo(2284, "ABIB");
+
+        assertArrayEquals(logoGuardado, resultado);
+        verify(productClient, never()).getServiceLogo(any());
+    }
+
+    @Test
+    @DisplayName("Debe descargar PNG de GestoPago cuando no existe en BD y guardarlo en PostgreSQL")
+    void getServiceLogo_noEnBd_descargaDeGestoPagoYGuardaEnPostgres() {
+        byte[] pngGestoPago = new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3};
+        Request fakeRequest = Request.create(
+                Request.HttpMethod.GET,
+                "https://gestopago.portalventas.net/sistema/images/gestopago/servicios/79.png",
+                Collections.emptyMap(),
+                null,
+                StandardCharsets.UTF_8,
+                null
+        );
+        Response feignResponse = Response.builder()
+                .status(200)
+                .reason("OK")
+                .request(fakeRequest)
+                .headers(Map.<String, Collection<String>>of("Content-Type", List.of("image/png")))
+                .body(pngGestoPago)
+                .build();
+
+        when(servicioLogoRepository.findById(79)).thenReturn(Optional.empty());
+        when(productClient.getServiceLogo(79)).thenReturn(feignResponse);
+
+        byte[] resultado = productService.getServiceLogo(79, "TELCEL");
+
+        assertArrayEquals(pngGestoPago, resultado);
+        verify(productClient).getServiceLogo(79);
+        ArgumentCaptor<ServicioLogoEntity> captor = ArgumentCaptor.forClass(ServicioLogoEntity.class);
+        verify(servicioLogoRepository).save(captor.capture());
+        assertEquals(79, captor.getValue().getIdServicio());
+        assertEquals("GESTOPAGO", captor.getValue().getFuente());
+        assertEquals("image/png", captor.getValue().getContentType());
+        assertArrayEquals(pngGestoPago, captor.getValue().getLogoData());
     }
 }

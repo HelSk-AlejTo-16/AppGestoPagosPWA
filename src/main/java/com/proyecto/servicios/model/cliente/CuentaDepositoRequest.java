@@ -22,9 +22,12 @@ public record CuentaDepositoRequest(
         @Digits(integer = 10, fraction = 2, message = "El monto no puede tener más de 2 decimales.")
         BigDecimal monto,
 
+        @Size(max = 100, message = "El concepto no puede exceder 100 caracteres.")
+        @TextoSeguro
         String concepto,
 
         @Size(max = 100, message = "La clave de idempotencia no puede exceder 100 caracteres.")
+        @TextoSeguro
         String claveIdempotencia
 ) {
     public CuentaDepositoRequest(String numeroCuenta, BigDecimal monto, String concepto) {

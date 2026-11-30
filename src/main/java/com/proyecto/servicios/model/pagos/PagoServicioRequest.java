@@ -1,10 +1,12 @@
 package com.proyecto.servicios.model.pagos;
 
+import com.proyecto.servicios.model.cliente.TextoSeguro;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 
@@ -21,12 +23,18 @@ public record PagoServicioRequest(
         String pinAutorizacion,
 
         @NotBlank(message = "Debes seleccionar el servicio a pagar.")
+        @Size(max = 30, message = "El identificador de servicio es demasiado largo.")
+        @Pattern(regexp = "^[A-Za-z0-9_-]{1,30}$", message = "El identificador de servicio contiene caracteres no permitidos.")
         String idServicio,
 
         @NotBlank(message = "Debes seleccionar el tipo de servicio o producto.")
+        @Size(max = 30, message = "El identificador de producto es demasiado largo.")
+        @Pattern(regexp = "^[A-Za-z0-9_-]{1,30}$", message = "El identificador de producto contiene caracteres no permitidos.")
         String idProducto,
 
         @NotBlank(message = "La referencia o número de servicio es obligatoria.")
+        @Size(min = 3, max = 60, message = "La referencia debe tener entre 3 y 60 caracteres.")
+        @TextoSeguro
         String referencia,
 
         @NotNull(message = "El monto a pagar es obligatorio.")

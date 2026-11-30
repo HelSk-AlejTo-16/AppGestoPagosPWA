@@ -17,6 +17,7 @@ import com.proyecto.servicios.service.AuthService;
 import com.proyecto.servicios.service.EmailService;
 import com.proyecto.servicios.service.JwtService;
 import com.proyecto.servicios.util.InputSanitizer;
+import com.proyecto.servicios.util.TotpUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -103,32 +104,47 @@ public class AuthServiceImpl implements AuthService {
         usuario.setFechaBloqueo(null);
 
         String plataforma = request.obtenerPlataformaNormalizada();
-        String codigoOtp = generarCodigoOtp();
-        usuario.setCodigo2fa(codigoOtp);
-        usuario.setExpiracion2fa(OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(5));
-        usuarioRepository.save(usuario);
-
-        log.info("[2FA GENERADO] Código OTP emitido para {} (Plataforma solicitante: {})",
-                InputSanitizer.sanitizarParaLog(usuario.getCorreo()),
-                InputSanitizer.sanitizarParaLog(plataforma));
-
-        boolean correoEnviado = emailService.enviarCodigo2fa(usuario.getCorreo(), codigoOtp, plataforma);
-        if (!correoEnviado) {
-            log.warn("No fue posible enviar el correo 2FA a {}; no se expondrá el código OTP en la respuesta.", usuario.getCorreo());
-        }
-
         boolean sesionActivaPrevia = usuario.getIdSesionActiva() != null
                 && usuario.getPlataformaActiva() != null
                 && !usuario.getPlataformaActiva().equalsIgnoreCase(plataforma);
 
         String ticketTemporal = jwtService.generarTicket2FA(usuario.getCorreo(), plataforma);
 
-        return LoginResponse.para2fa(
+        if (!usuario.isTotpHabilitado()) {
+            if (usuario.getTotpSecret() == null || usuario.getTotpSecret().isBlank()) {
+                usuario.setTotpSecret(TotpUtils.generarSecretoBase32());
+            }
+            usuarioRepository.save(usuario);
+            log.info("[TOTP SETUP] Ticket 2FA generado para vincular app autenticadora de {} (Plataforma: {})",
+                    InputSanitizer.sanitizarParaLog(usuario.getCorreo()),
+                    InputSanitizer.sanitizarParaLog(plataforma));
+
+            String otpAuthUri = TotpUtils.generarOtpAuthUri(
+                    TotpUtils.EMISOR_DEFAULT,
+                    usuario.getCorreo(),
+                    usuario.getTotpSecret()
+            );
+            String secretoManual = TotpUtils.formatearClaveManual(usuario.getTotpSecret());
+            return LoginResponse.para2faTotpSetup(
+                    ticketTemporal,
+                    300,
+                    sesionActivaPrevia,
+                    usuario.getPlataformaActiva(),
+                    otpAuthUri,
+                    secretoManual
+            );
+        }
+
+        usuarioRepository.save(usuario);
+        log.info("[TOTP LOGIN] Ticket 2FA generado para {} (Plataforma: {})",
+                InputSanitizer.sanitizarParaLog(usuario.getCorreo()),
+                InputSanitizer.sanitizarParaLog(plataforma));
+
+        return LoginResponse.para2faTotp(
                 ticketTemporal,
                 300,
                 sesionActivaPrevia,
-                usuario.getPlataformaActiva(),
-                null
+                usuario.getPlataformaActiva()
         );
     }
 
@@ -136,7 +152,7 @@ public class AuthServiceImpl implements AuthService {
     @Transactional(noRollbackFor = AccesoNoAutorizadoException.class)
     public LoginResponse verificar2fa(Verificar2faRequest request) {
         if (!jwtService.esToken2FA(request.ticketTemporal())) {
-            throw new AccesoNoAutorizadoException("TICKET_INVALIDO", "El ticket de verificación 2FA no es válido o ha expirado.", 401);
+            throw new AccesoNoAutorizadoException("TICKET_INVALIDO", "El tiempo de verificación terminó. Por favor, vuelve a iniciar sesión.", 401);
         }
 
         String correo = jwtService.extraerCorreo(request.ticketTemporal());
@@ -148,7 +164,7 @@ public class AuthServiceImpl implements AuthService {
         Usuario usuario = usuarioRepository.findByCorreoIgnoreCase(correo)
                 .orElseThrow(() -> new AccesoNoAutorizadoException("USUARIO_NO_ENCONTRADO", "Usuario no encontrado.", 401));
 
-        validarCodigoOtpConBloqueo(usuario, request.codigoOtp());
+        validarCodigoTotpConBloqueo(usuario, request.codigoOtp());
 
         // Control de Sesión Única Concurrente (Web vs Móvil)
         if (usuario.getIdSesionActiva() != null && usuario.getPlataformaActiva() != null
@@ -163,7 +179,7 @@ public class AuthServiceImpl implements AuthService {
             log.info("Expulsando sesión previa en {} para usuario {}", usuario.getPlataformaActiva(), correo);
         }
 
-        // Registrar nueva sesión única y limpiar estado de verificación
+        // Registrar nueva sesión única y marcar TOTP como vinculado si era primer acceso
         String nuevaSesionId = UUID.randomUUID().toString();
         usuario.setIdSesionActiva(nuevaSesionId);
         usuario.setPlataformaActiva(plataforma);
@@ -172,6 +188,10 @@ public class AuthServiceImpl implements AuthService {
         usuario.setExpiracion2fa(null);
         usuario.setIntentosFallidos(0);
         usuario.setFechaBloqueo(null);
+        if (!usuario.isTotpHabilitado()) {
+            usuario.setTotpHabilitado(true);
+            usuario.setTotpConfiguradoEn(OffsetDateTime.now(ZoneOffset.UTC));
+        }
         usuarioRepository.save(usuario);
 
         boolean recoveryOnly = !usuario.isActivo() || (usuario.getCliente() != null && !usuario.getCliente().isActivo());
@@ -185,7 +205,7 @@ public class AuthServiceImpl implements AuthService {
     @Transactional(noRollbackFor = AccesoNoAutorizadoException.class)
     public LoginResponse reenviar2fa(Reenviar2faRequest request) {
         if (!jwtService.esToken2FA(request.ticketTemporal())) {
-            throw new AccesoNoAutorizadoException("TICKET_INVALIDO", "El ticket de verificación 2FA no es válido.", 401);
+            throw new AccesoNoAutorizadoException("TICKET_INVALIDO", "La verificación ya no es válida. Por favor, vuelve a iniciar sesión.", 401);
         }
 
         String correo = jwtService.extraerCorreo(request.ticketTemporal());
@@ -198,32 +218,39 @@ public class AuthServiceImpl implements AuthService {
                 .orElseThrow(() -> new AccesoNoAutorizadoException("USUARIO_NO_ENCONTRADO", "Usuario no encontrado.", 401));
 
         verificarBloqueoTemporal(usuario);
-        verificarCooldownReenvio(usuario);
-
-        String nuevoOtp = generarCodigoOtp();
-        usuario.setCodigo2fa(nuevoOtp);
-        usuario.setExpiracion2fa(OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(5));
-        usuario.setIntentosFallidos(0);
-        usuarioRepository.save(usuario);
-
-        log.info("[2FA REENVÍO] Nuevo código OTP emitido para {}", correo);
-
-        boolean correoEnviado = emailService.enviarCodigo2fa(usuario.getCorreo(), nuevoOtp, plataforma);
-        if (!correoEnviado) {
-            log.warn("No fue posible reenviar el correo 2FA a {}; no se expondrá el código OTP en la respuesta.", correo);
-        }
 
         boolean sesionActivaPrevia = usuario.getIdSesionActiva() != null
                 && usuario.getPlataformaActiva() != null
                 && !usuario.getPlataformaActiva().equalsIgnoreCase(plataforma);
 
         String nuevoTicket = jwtService.generarTicket2FA(correo, plataforma);
-        return LoginResponse.para2fa(
+
+        if (!usuario.isTotpHabilitado()) {
+            if (usuario.getTotpSecret() == null || usuario.getTotpSecret().isBlank()) {
+                usuario.setTotpSecret(TotpUtils.generarSecretoBase32());
+                usuarioRepository.save(usuario);
+            }
+            String otpAuthUri = TotpUtils.generarOtpAuthUri(
+                    TotpUtils.EMISOR_DEFAULT,
+                    usuario.getCorreo(),
+                    usuario.getTotpSecret()
+            );
+            String secretoManual = TotpUtils.formatearClaveManual(usuario.getTotpSecret());
+            return LoginResponse.para2faTotpSetup(
+                    nuevoTicket,
+                    300,
+                    sesionActivaPrevia,
+                    usuario.getPlataformaActiva(),
+                    otpAuthUri,
+                    secretoManual
+            );
+        }
+
+        return LoginResponse.para2faTotp(
                 nuevoTicket,
                 300,
                 sesionActivaPrevia,
-                usuario.getPlataformaActiva(),
-                null
+                usuario.getPlataformaActiva()
         );
     }
 
@@ -259,7 +286,7 @@ public class AuthServiceImpl implements AuthService {
     @Transactional(noRollbackFor = AccesoNoAutorizadoException.class)
     public void restablecerPassword(RestablecerPasswordRequest request) {
         if (!PasswordPolicy.compatibleConBcrypt(request.passwordNueva())) {
-            throw new ErrorValidacionException("La contraseña no puede superar 72 bytes en UTF-8 con BCrypt.");
+            throw new ErrorValidacionException("La contraseña excede la longitud máxima permitida.");
         }
 
         Usuario usuario = usuarioRepository.findByCorreoIgnoreCase(request.correo().trim())
@@ -317,6 +344,41 @@ public class AuthServiceImpl implements AuthService {
                     "REENVIO_DEMASIADO_PRONTO",
                     "Por favor espere 30 segundos antes de solicitar un nuevo código.",
                     429
+            );
+        }
+    }
+
+    private void validarCodigoTotpConBloqueo(Usuario usuario, String codigoIngresado) {
+        verificarBloqueoTemporal(usuario);
+
+        if (usuario.getTotpSecret() == null || usuario.getTotpSecret().isBlank()) {
+            throw new AccesoNoAutorizadoException(
+                    "TOTP_NO_CONFIGURADO",
+                    "Tu cuenta aún no tiene vinculada una app de autenticación.",
+                    400
+            );
+        }
+
+        if (!TotpUtils.verificarCodigo(usuario.getTotpSecret(), codigoIngresado)) {
+            int intentos = usuario.getIntentosFallidos() + 1;
+            usuario.setIntentosFallidos(intentos);
+
+            if (intentos >= 3) {
+                usuario.setFechaBloqueo(OffsetDateTime.now(ZoneOffset.UTC));
+                usuarioRepository.save(usuario);
+                throw new AccesoNoAutorizadoException(
+                        "CODIGO_BLOQUEADO",
+                        "Superó el límite de intentos de verificación. Por seguridad, solicite un nuevo acceso en 15 minutos.",
+                        403
+                );
+            }
+
+            usuarioRepository.save(usuario);
+            int restantes = 3 - intentos;
+            throw new AccesoNoAutorizadoException(
+                    "CODIGO_INVALIDO",
+                    "El código de la app de autenticación es incorrecto o ha expirado. Te quedan " + restantes + " intento(s).",
+                    400
             );
         }
     }

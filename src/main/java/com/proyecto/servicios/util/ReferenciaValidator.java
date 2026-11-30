@@ -21,7 +21,13 @@ public final class ReferenciaValidator {
             throw new ErrorValidacionException("La referencia o dato de pago no puede estar vacío.");
         }
 
-        String ref = referencia.trim();
+        String ref = InputSanitizer.sanitizarTexto(referencia);
+        if (ref == null || ref.isEmpty()) {
+            throw new ErrorValidacionException("La referencia o dato de pago no puede estar vacío.");
+        }
+        if (InputSanitizer.contieneCargaMaliciosa(ref)) {
+            throw new ErrorValidacionException("La referencia contiene caracteres o secuencias no permitidas por seguridad.");
+        }
 
         if (tipoFront == null) {
             // Validación general básica si no se especifica tipoFront
@@ -56,6 +62,11 @@ public final class ReferenciaValidator {
         if (ref.length() < 4 || ref.length() > 50) {
             throw new ErrorValidacionException(
                     "La referencia de pago de servicio debe contener entre 4 y 50 caracteres."
+            );
+        }
+        if (!ref.matches("^[A-Za-z0-9 ./_#-]{4,50}$")) {
+            throw new ErrorValidacionException(
+                    "La referencia de pago de servicio contiene caracteres no permitidos."
             );
         }
 

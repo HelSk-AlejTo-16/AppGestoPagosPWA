@@ -445,7 +445,7 @@ public class ClienteServiceImpl implements ClienteService {
 
     private void validarLongitudBcrypt(String password) {
         if (!PasswordPolicy.compatibleConBcrypt(password)) {
-            throw new ErrorValidacionException("La contraseña no puede superar 72 bytes en UTF-8 con BCrypt.");
+            throw new ErrorValidacionException("La contraseña excede la longitud máxima permitida.");
         }
     }
 

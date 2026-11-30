@@ -10,10 +10,16 @@ public record UsuarioResponse(
         String rol,
         boolean activo,
         OffsetDateTime fechaCreacion,
-        OffsetDateTime fechaActualizacion
+        OffsetDateTime fechaActualizacion,
+        boolean totpHabilitado
 ) {
     public UsuarioResponse(UUID id, UUID clienteId, String correo, boolean activo,
                            OffsetDateTime fechaCreacion, OffsetDateTime fechaActualizacion) {
-        this(id, clienteId, correo, "ROLE_USER", activo, fechaCreacion, fechaActualizacion);
+        this(id, clienteId, correo, "ROLE_USER", activo, fechaCreacion, fechaActualizacion, false);
+    }
+
+    public UsuarioResponse(UUID id, UUID clienteId, String correo, String rol, boolean activo,
+                           OffsetDateTime fechaCreacion, OffsetDateTime fechaActualizacion) {
+        this(id, clienteId, correo, rol, activo, fechaCreacion, fechaActualizacion, false);
     }
 }
