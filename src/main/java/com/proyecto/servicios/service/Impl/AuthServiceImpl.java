@@ -152,7 +152,7 @@ public class AuthServiceImpl implements AuthService {
     @Transactional(noRollbackFor = AccesoNoAutorizadoException.class)
     public LoginResponse verificar2fa(Verificar2faRequest request) {
         if (!jwtService.esToken2FA(request.ticketTemporal())) {
-            throw new AccesoNoAutorizadoException("TICKET_INVALIDO", "El ticket de verificación 2FA no es válido o ha expirado.", 401);
+            throw new AccesoNoAutorizadoException("TICKET_INVALIDO", "El tiempo de verificación terminó. Por favor, vuelve a iniciar sesión.", 401);
         }
 
         String correo = jwtService.extraerCorreo(request.ticketTemporal());
@@ -205,7 +205,7 @@ public class AuthServiceImpl implements AuthService {
     @Transactional(noRollbackFor = AccesoNoAutorizadoException.class)
     public LoginResponse reenviar2fa(Reenviar2faRequest request) {
         if (!jwtService.esToken2FA(request.ticketTemporal())) {
-            throw new AccesoNoAutorizadoException("TICKET_INVALIDO", "El ticket de verificación 2FA no es válido.", 401);
+            throw new AccesoNoAutorizadoException("TICKET_INVALIDO", "La verificación ya no es válida. Por favor, vuelve a iniciar sesión.", 401);
         }
 
         String correo = jwtService.extraerCorreo(request.ticketTemporal());
@@ -286,7 +286,7 @@ public class AuthServiceImpl implements AuthService {
     @Transactional(noRollbackFor = AccesoNoAutorizadoException.class)
     public void restablecerPassword(RestablecerPasswordRequest request) {
         if (!PasswordPolicy.compatibleConBcrypt(request.passwordNueva())) {
-            throw new ErrorValidacionException("La contraseña no puede superar 72 bytes en UTF-8 con BCrypt.");
+            throw new ErrorValidacionException("La contraseña excede la longitud máxima permitida.");
         }
 
         Usuario usuario = usuarioRepository.findByCorreoIgnoreCase(request.correo().trim())

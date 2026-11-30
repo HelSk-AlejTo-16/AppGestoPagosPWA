@@ -57,7 +57,7 @@ public class UsuarioServiceImpl implements UsuarioService {
     @Override
     public UsuarioResponse actualizarPassword(UUID id, String correoAutenticado, PasswordUpdateRequest request) {
         if (!PasswordPolicy.compatibleConBcrypt(request.passwordNueva())) {
-            throw new ErrorValidacionException("La contraseña no puede superar 72 bytes en UTF-8 con BCrypt.");
+            throw new ErrorValidacionException("La contraseña excede la longitud máxima permitida.");
         }
         Usuario usuario = obtenerUsuarioPropio(id, correoAutenticado, false);
         if (!passwordEncoder.matches(request.passwordActual(), usuario.getPassword())) {

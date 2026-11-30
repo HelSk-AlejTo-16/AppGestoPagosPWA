@@ -32,17 +32,17 @@ public class SecurityErrorHandler implements AuthenticationEntryPoint, AccessDen
     public void commence(HttpServletRequest request, HttpServletResponse response,
                          AuthenticationException authException) throws IOException {
         escribir(response, HttpStatus.UNAUTHORIZED,
-                "Autenticación requerida: el token JWT no fue enviado, es inválido o ha expirado.");
+                "Se cerró tu sesión. Por favor, vuelve a iniciar sesión.");
     }
 
     @Override
     public void handle(HttpServletRequest request, HttpServletResponse response,
                        AccessDeniedException accessDeniedException) throws IOException {
-        escribir(response, HttpStatus.FORBIDDEN, "No tiene permiso para acceder a este recurso.");
+        escribir(response, HttpStatus.FORBIDDEN, "No tienes permiso para acceder a esta sección.");
     }
 
     public void escribirSesionInvalida(HttpServletResponse response, String plataformaActiva) throws IOException {
-        String mensaje = "Tu sesión ha sido finalizada porque se inició sesión desde otra plataforma";
+        String mensaje = "Se cerró tu sesión porque iniciaste sesión en otro dispositivo";
         if (plataformaActiva != null && !plataformaActiva.isBlank()) {
             mensaje += " (" + plataformaActiva + ").";
         } else {
