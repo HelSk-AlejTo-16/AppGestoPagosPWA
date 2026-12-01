@@ -22,21 +22,21 @@ import java.time.LocalDate;
 public class ClienteRegistroRequest {
 
     @NotBlank(message = "El nombre es obligatorio")
-    @Size(min = 2, max = 50, message = "El nombre debe tener entre 2 y 50 caracteres")
-    @Pattern(regexp = "[\\p{L}](?:[\\p{L} ]{0,48}[\\p{L}])?", message = "El nombre debe contener solo letras y espacios")
+    @Size(min = 3, max = 50, message = "El nombre debe tener entre 3 y 50 caracteres")
+    @Pattern(regexp = "\\p{L}+(?: \\p{L}+)*", message = "El nombre debe contener solo letras y un espacio entre palabras")
     private String nombre;
 
     @Size(max = 50, message = "El segundo nombre no puede exceder los 50 caracteres")
-    @Pattern(regexp = "(?:|[\\p{L}](?:[\\p{L} ]{0,48}[\\p{L}]))", message = "El segundo nombre debe contener solo letras y espacios")
+    @Pattern(regexp = "(?:|(?=.{3,50}$)\\p{L}+(?: \\p{L}+)*)", message = "El segundo nombre debe tener entre 3 y 50 caracteres, solo letras y un espacio entre palabras")
     private String segundoNombre;
 
     @NotBlank(message = "El apellido paterno es obligatorio")
-    @Size(min = 2, max = 50, message = "El apellido paterno debe tener entre 2 y 50 caracteres")
-    @Pattern(regexp = "[\\p{L}](?:[\\p{L} ]{0,48}[\\p{L}])?", message = "El apellido paterno debe contener solo letras y espacios")
+    @Size(min = 3, max = 50, message = "El apellido paterno debe tener entre 3 y 50 caracteres")
+    @Pattern(regexp = "\\p{L}+(?: \\p{L}+)*", message = "El apellido paterno debe contener solo letras y un espacio entre palabras")
     private String apellidoPaterno;
 
     @Size(max = 50, message = "El apellido materno no puede exceder los 50 caracteres")
-    @Pattern(regexp = "(?:|[\\p{L}](?:[\\p{L} ]{0,48}[\\p{L}]))", message = "El apellido materno debe contener solo letras y espacios")
+    @Pattern(regexp = "(?:|(?=.{3,50}$)\\p{L}+(?: \\p{L}+)*)", message = "El apellido materno debe tener entre 3 y 50 caracteres, solo letras y un espacio entre palabras")
     private String apellidoMaterno;
 
     @NotNull(message = "La fecha de nacimiento es obligatoria")

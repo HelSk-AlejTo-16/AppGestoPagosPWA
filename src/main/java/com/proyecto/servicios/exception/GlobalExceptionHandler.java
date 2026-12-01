@@ -28,14 +28,14 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(CatalogUnavailableException.class)
     public ResponseEntity<GenericResponse> handleCatalogUnavailable(CatalogUnavailableException ex) {
         log.error("Catálogo no disponible: {}", ex.getMessage());
-        return build(99, "El servicio de catálogo de productos no está disponible temporalmente. Intente más tarde.",
+        return build(99, "Error de GestoPago: el catálogo de servicios no está disponible temporalmente. Intenta más tarde.",
                 HttpStatus.SERVICE_UNAVAILABLE);
     }
 
     @ExceptionHandler(GestoPagoAuthException.class)
     public ResponseEntity<GenericResponse> handleAuth(GestoPagoAuthException ex) {
         log.error("Error de autenticación con GestoPago: {}", ex.getMessage());
-        return build(91, "Error de autenticación con el proveedor de pagos.", HttpStatus.BAD_GATEWAY);
+        return build(91, "Error de GestoPago: no fue posible autenticar con la plataforma de pagos.", HttpStatus.BAD_GATEWAY);
     }
 
     @ExceptionHandler(GestoPagoTimeoutException.class)
@@ -43,20 +43,20 @@ public class GlobalExceptionHandler {
         log.error("Timeout con GestoPago: {}", ex.getMessage());
         String mensaje = (ex.getMessage() != null && !ex.getMessage().isBlank())
                 ? ex.getMessage()
-                : "El proveedor de pagos no respondió a tiempo.";
+                : "Error de GestoPago: la plataforma de pagos no respondió a tiempo.";
         return build(92, mensaje, HttpStatus.GATEWAY_TIMEOUT);
     }
 
     @ExceptionHandler(GestoPagoCommunicationException.class)
     public ResponseEntity<GenericResponse> handleCommunication(GestoPagoCommunicationException ex) {
         log.error("Error de comunicación con GestoPago: {}", ex.getMessage());
-        return build(93, "No fue posible comunicarse con el proveedor de pagos.", HttpStatus.SERVICE_UNAVAILABLE);
+        return build(93, "Error de GestoPago: no fue posible comunicarse con la plataforma de pagos en este momento.", HttpStatus.SERVICE_UNAVAILABLE);
     }
 
     @ExceptionHandler(GestoPagoResponseException.class)
     public ResponseEntity<GenericResponse> handleResponse(GestoPagoResponseException ex) {
         log.error("Respuesta no exitosa de GestoPago: {}", ex.getMessage());
-        return build(94, "El proveedor de pagos devolvió una respuesta no exitosa.", HttpStatus.BAD_GATEWAY);
+        return build(94, "Error de GestoPago: la plataforma de pagos devolvió una respuesta no válida.", HttpStatus.BAD_GATEWAY);
     }
 
     @ExceptionHandler(Exception.class)
