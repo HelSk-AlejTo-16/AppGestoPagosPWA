@@ -4,12 +4,16 @@ import com.proyecto.servicios.model.cliente.ClienteActualizarRequest;
 import com.proyecto.servicios.model.cliente.ClienteBusquedaRequest;
 import com.proyecto.servicios.model.cliente.ClienteRegistroRequest;
 import com.proyecto.servicios.model.cliente.ClienteResponse;
+import com.proyecto.servicios.model.cliente.DisponibilidadRegistroRequest;
+import com.proyecto.servicios.model.cliente.DisponibilidadRegistroResponse;
 import com.proyecto.servicios.model.cliente.PaginaResponse;
 
 import java.time.LocalDate;
 import java.util.UUID;
 
 public interface ClienteService {
+
+    DisponibilidadRegistroResponse verificarDisponibilidad(DisponibilidadRegistroRequest request);
 
     ClienteResponse registrar(ClienteRegistroRequest request);
 

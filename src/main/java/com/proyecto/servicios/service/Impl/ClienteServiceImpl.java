@@ -15,6 +15,8 @@ import com.proyecto.servicios.model.cliente.ClienteResponse;
 import com.proyecto.servicios.model.cliente.CuentaResponse;
 import com.proyecto.servicios.model.cliente.DireccionRequest;
 import com.proyecto.servicios.model.cliente.DireccionResponse;
+import com.proyecto.servicios.model.cliente.DisponibilidadRegistroRequest;
+import com.proyecto.servicios.model.cliente.DisponibilidadRegistroResponse;
 import com.proyecto.servicios.model.cliente.InformacionLaboralRequest;
 import com.proyecto.servicios.model.cliente.InformacionLaboralResponse;
 import com.proyecto.servicios.model.cliente.ValidacionesIdentificadores;
@@ -83,6 +85,51 @@ public class ClienteServiceImpl implements ClienteService {
         this.cuentaRepository = cuentaRepository;
         this.usuarioRepository = usuarioRepository;
         this.passwordEncoder = passwordEncoder;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public DisponibilidadRegistroResponse verificarDisponibilidad(DisponibilidadRegistroRequest request) {
+        if (request == null) {
+            return new DisponibilidadRegistroResponse(null, null, null, "Datos disponibles para registro.");
+        }
+
+        Boolean correoDisponible = null;
+        if (request.correo() != null && !request.correo().isBlank()) {
+            String correoNorm = normalizarCorreo(request.correo());
+            if (correoNorm != null && !correoNorm.isBlank()) {
+                correoDisponible = !usuarioRepository.existsByCorreoIgnoreCase(correoNorm);
+            }
+        }
+
+        Boolean curpDisponible = null;
+        if (request.curp() != null && !request.curp().isBlank()) {
+            String curpNorm = normalizar(request.curp());
+            if (curpNorm != null && !curpNorm.isBlank()) {
+                curpDisponible = !clienteRepository.existsByCurpIgnoreCase(curpNorm);
+            }
+        }
+
+        Boolean rfcDisponible = null;
+        if (request.rfc() != null && !request.rfc().isBlank()) {
+            String rfcNorm = normalizar(request.rfc());
+            if (rfcNorm != null && !rfcNorm.isBlank()) {
+                rfcDisponible = !clienteRepository.existsByRfcIgnoreCase(rfcNorm);
+            }
+        }
+
+        String mensaje;
+        if (Boolean.FALSE.equals(correoDisponible)) {
+            mensaje = "Este correo electrónico ya está registrado.";
+        } else if (Boolean.FALSE.equals(curpDisponible)) {
+            mensaje = "La CURP ingresada ya se encuentra registrada.";
+        } else if (Boolean.FALSE.equals(rfcDisponible)) {
+            mensaje = "El RFC ingresado ya se encuentra registrado.";
+        } else {
+            mensaje = "Datos disponibles para registro.";
+        }
+
+        return new DisponibilidadRegistroResponse(correoDisponible, curpDisponible, rfcDisponible, mensaje);
     }
 
     @Override

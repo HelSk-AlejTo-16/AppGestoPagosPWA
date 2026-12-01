@@ -22,6 +22,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
 
     private static final int MAX_LOGIN_POR_MINUTO = 15;
     private static final int MAX_REGISTRO_POR_5_MIN = 8;
+    private static final int MAX_DISPONIBILIDAD_POR_MINUTO = 40;
     private static final long UN_MINUTO_MS = 60_000L;
     private static final long CINCO_MINUTOS_MS = 300_000L;
 
@@ -46,18 +47,21 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         }
 
         boolean esRegistro = "/clientes".equals(path);
+        boolean esDisponibilidad = "/clientes/disponibilidad".equals(path);
         boolean esAuthPublico = path.startsWith("/auth/login")
                 || path.startsWith("/auth/2fa")
                 || path.startsWith("/auth/password");
 
-        if (!esRegistro && !esAuthPublico) {
+        if (!esRegistro && !esDisponibilidad && !esAuthPublico) {
             chain.doFilter(request, response);
             return;
         }
 
         String ip = extraerIpCliente(request);
-        String bucketKey = (esRegistro ? "REG:" : "AUTH:") + ip;
-        int limite = esRegistro ? MAX_REGISTRO_POR_5_MIN : MAX_LOGIN_POR_MINUTO;
+        String bucketKey = (esRegistro ? "REG:" : (esDisponibilidad ? "DISP:" : "AUTH:")) + ip;
+        int limite = esRegistro
+                ? MAX_REGISTRO_POR_5_MIN
+                : (esDisponibilidad ? MAX_DISPONIBILIDAD_POR_MINUTO : MAX_LOGIN_POR_MINUTO);
         long ventanaMs = esRegistro ? CINCO_MINUTOS_MS : UN_MINUTO_MS;
 
         if (!permitirSolicitud(bucketKey, limite, ventanaMs)) {

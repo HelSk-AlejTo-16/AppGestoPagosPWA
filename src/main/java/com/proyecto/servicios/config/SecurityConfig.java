@@ -49,7 +49,7 @@ public class SecurityConfig {
                         .accessDeniedHandler(securityErrorHandler))
                 .authorizeHttpRequests(authorize -> authorize
                         // Endpoints públicos
-                        .requestMatchers(HttpMethod.POST, "/auth/login", "/auth/2fa/**", "/auth/password/**", "/clientes").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/auth/login", "/auth/2fa/**", "/auth/password/**", "/clientes", "/clientes/disponibilidad").permitAll()
                         .requestMatchers(HttpMethod.GET, "/catalogos/**", "/productos/getServiceLogo", "/productos/servicios/*/logo").permitAll()
                         .requestMatchers("/swagger-ui/**", "/v3/api-docs/**", "/actuator/health").permitAll()
 

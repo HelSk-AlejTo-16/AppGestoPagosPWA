@@ -11,6 +11,7 @@ import com.proyecto.servicios.exception.ErrorValidacionException;
 import com.proyecto.servicios.model.cliente.ClienteRegistroRequest;
 import com.proyecto.servicios.model.cliente.ClienteActualizarRequest;
 import com.proyecto.servicios.model.cliente.DireccionRequest;
+import com.proyecto.servicios.model.cliente.DisponibilidadRegistroRequest;
 import com.proyecto.servicios.model.cliente.InformacionLaboralRequest;
 import com.proyecto.servicios.repositorys.cliente.ClienteRepository;
 import com.proyecto.servicios.repositorys.cliente.CuentaBancariaRepository;
@@ -277,6 +278,40 @@ class ClienteServiceImplTest {
         var response = clienteService.obtenerClientes(null, null, null, 0, 10);
         assertEquals(0, response.contenido().size());
         verify(clienteRepository).findAllByOrderByCreadoEnDesc(any());
+    }
+
+    @Test
+    void verificarDisponibilidad_correoDisponibleYDuplicado_retornaEstadoCorrecto() {
+        when(usuarioRepository.existsByCorreoIgnoreCase("nuevo@correo.com")).thenReturn(false);
+        var disponible = clienteService.verificarDisponibilidad(
+                new DisponibilidadRegistroRequest("Nuevo@Correo.com ", null, null)
+        );
+        assertTrue(Boolean.TRUE.equals(disponible.correoDisponible()));
+        assertEquals("Datos disponibles para registro.", disponible.mensaje());
+
+        when(usuarioRepository.existsByCorreoIgnoreCase("usado@correo.com")).thenReturn(true);
+        var duplicado = clienteService.verificarDisponibilidad(
+                new DisponibilidadRegistroRequest("usado@correo.com", null, null)
+        );
+        assertFalse(Boolean.TRUE.equals(duplicado.correoDisponible()));
+        assertEquals("Este correo electrónico ya está registrado.", duplicado.mensaje());
+    }
+
+    @Test
+    void verificarDisponibilidad_curpYRfcDuplicados_detectaConflicto() {
+        when(clienteRepository.existsByCurpIgnoreCase("LODA900101MDFPRN05")).thenReturn(true);
+        var resCurp = clienteService.verificarDisponibilidad(
+                new DisponibilidadRegistroRequest(null, "loda900101mdfprn05", null)
+        );
+        assertFalse(Boolean.TRUE.equals(resCurp.curpDisponible()));
+        assertEquals("La CURP ingresada ya se encuentra registrada.", resCurp.mensaje());
+
+        when(clienteRepository.existsByRfcIgnoreCase("LODA900101ABC")).thenReturn(true);
+        var resRfc = clienteService.verificarDisponibilidad(
+                new DisponibilidadRegistroRequest(null, null, "loda900101abc")
+        );
+        assertFalse(Boolean.TRUE.equals(resRfc.rfcDisponible()));
+        assertEquals("El RFC ingresado ya se encuentra registrado.", resRfc.mensaje());
     }
 
     private ClienteRegistroRequest requestValido() {
