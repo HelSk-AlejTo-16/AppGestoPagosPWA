@@ -16,7 +16,7 @@ WORKDIR /app
 COPY --from=build --chown=10001:10001 /opt/app/app.jar /app/app.jar
 COPY --from=build --chown=10001:10001 /workspace/productos.xml /app/productos.xml
 
-ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75.0 -XX:+UseContainerSupport"
+ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=50.0 -XX:+UseSerialGC -XX:+UseContainerSupport"
 EXPOSE 8080
 USER 10001:10001
 
