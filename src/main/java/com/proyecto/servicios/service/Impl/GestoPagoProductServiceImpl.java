@@ -320,7 +320,7 @@ public class GestoPagoProductServiceImpl implements GestoPagoProductService {
         p.setTipoFront(doc.getTipoFront());
         p.setTipoReferencia(doc.getTipoReferencia());
         p.setHasDigitoVerificador(doc.getHasDigitoVerificador());
-        p.setLegend(doc.getLegend());
+        p.setLegend(limpiarLegend(doc.getLegend()));
         p.setLogoUrl(construirLogoUrl(doc.getIdServicio(), doc.getServicio()));
         return p;
     }
@@ -335,7 +335,7 @@ public class GestoPagoProductServiceImpl implements GestoPagoProductService {
         p.setTipoFront(entity.getTipoFront());
         p.setTipoReferencia(entity.getTipoReferencia());
         p.setHasDigitoVerificador(entity.getHasDigitoVerificador());
-        p.setLegend(entity.getLegend());
+        p.setLegend(limpiarLegend(entity.getLegend()));
         p.setLogoUrl(construirLogoUrl(entity.getIdServicio(), entity.getServicio()));
         return p;
     }
@@ -720,5 +720,13 @@ public class GestoPagoProductServiceImpl implements GestoPagoProductService {
 
     private static String textoSeguro(String valor) {
         return valor == null ? "" : valor.trim();
+    }
+
+    private static String limpiarLegend(String legend) {
+        if (legend == null) {
+            return null;
+        }
+        String limpia = legend.replaceAll("\\s+", " ").trim();
+        return limpia.isEmpty() ? null : limpia;
     }
 }

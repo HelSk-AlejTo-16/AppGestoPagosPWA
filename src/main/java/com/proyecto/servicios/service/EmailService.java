@@ -80,6 +80,40 @@ public class EmailService {
             BigDecimal saldoRestante,
             OffsetDateTime fechaOperacion
     ) {
+        return enviarTicketCompra(
+                destinatario,
+                nombreTitular,
+                tipoOperacion,
+                servicio,
+                producto,
+                referenciaEnmascarada,
+                monto,
+                upc,
+                folioGestoPago,
+                folioAutorizacion,
+                cuentaEnmascarada,
+                saldoRestante,
+                fechaOperacion,
+                null
+        );
+    }
+
+    public boolean enviarTicketCompra(
+            String destinatario,
+            String nombreTitular,
+            String tipoOperacion,
+            String servicio,
+            String producto,
+            String referenciaEnmascarada,
+            BigDecimal monto,
+            String upc,
+            String folioGestoPago,
+            String folioAutorizacion,
+            String cuentaEnmascarada,
+            BigDecimal saldoRestante,
+            OffsetDateTime fechaOperacion,
+            String legend
+    ) {
         String montoFmt = (monto != null ? monto : BigDecimal.ZERO)
                 .setScale(2, RoundingMode.HALF_UP)
                 .toPlainString();
@@ -98,7 +132,8 @@ public class EmailService {
                 folioAutorizacion,
                 cuentaEnmascarada,
                 saldoRestante,
-                fechaOperacion
+                fechaOperacion,
+                legend
         );
         return enviarCorreoHtml(destinatario, asunto, html, "ticket de compra");
     }
@@ -286,7 +321,8 @@ public class EmailService {
             String folioAutorizacion,
             String cuentaEnmascarada,
             BigDecimal saldoRestante,
-            OffsetDateTime fechaOperacion
+            OffsetDateTime fechaOperacion,
+            String legend
     ) {
         String titular = InputSanitizer.escaparHtml(
                 (nombreTitular == null || nombreTitular.isBlank()) ? "Cliente" : nombreTitular.trim()
@@ -315,6 +351,15 @@ public class EmailService {
         OffsetDateTime fechaRef = fechaOperacion != null ? fechaOperacion : OffsetDateTime.now(ZoneId.of("America/Mexico_City"));
         String fechaFmt = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss")
                 .format(fechaRef.atZoneSameInstant(ZoneId.of("America/Mexico_City")));
+        String legendLimpia = legend == null ? "" : legend.replaceAll("\\s+", " ").trim();
+        String bloqueLegend = legendLimpia.isEmpty()
+                ? ""
+                : """
+                    <div style="margin-top: 16px; padding: 14px; background: #f8fafc; border: 1px solid #dbe3ee; border-left: 4px solid #0066ff; border-radius: 8px;">
+                      <span style="display: block; font-size: 11px; font-weight: bold; color: #0a2540; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px;">Leyenda / Información del Servicio</span>
+                      <span style="display: block; font-size: 12.5px; color: #425466; line-height: 1.5;">%s</span>
+                    </div>
+                  """.formatted(InputSanitizer.escaparHtml(legendLimpia));
 
         return """
                 <div style="font-family: Arial, sans-serif; background-color: #f4f7fb; padding: 24px;">
@@ -343,6 +388,7 @@ public class EmailService {
                       <tr><td style="padding: 8px 0; color: #697386; border-bottom: 1px solid #eef2f6;">Fecha y hora (CDMX)</td><td style="padding: 8px 0; text-align: right; font-weight: bold; border-bottom: 1px solid #eef2f6;">%s</td></tr>
                       <tr><td style="padding: 8px 0; color: #697386;">Saldo disponible restante</td><td style="padding: 8px 0; text-align: right; font-weight: bold; color: #00875a;">$%s MXN</td></tr>
                     </table>
+                    %s
                     <p style="color: #8792a2; font-size: 12px; margin-top: 18px; margin-bottom: 0; text-align: center;">
                       Este correo es un comprobante automático. Si no reconoces este movimiento, comunícate de inmediato con soporte.
                     </p>
@@ -360,7 +406,8 @@ public class EmailService {
                 folioGp,
                 folioAuth,
                 InputSanitizer.escaparHtml(fechaFmt),
-                InputSanitizer.escaparHtml(saldoFmt)
+                InputSanitizer.escaparHtml(saldoFmt),
+                bloqueLegend
         );
     }
 }

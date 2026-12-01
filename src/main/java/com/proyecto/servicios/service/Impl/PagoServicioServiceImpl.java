@@ -214,6 +214,7 @@ public class PagoServicioServiceImpl implements PagoServicioService {
         pago.setReferencia(referenciaODestino);
         pago.setMonto(monto);
         pago.setUpc(upc);
+        pago.setLegend(normalizarLegend(producto.getLegend()));
         pago.setEstado(EstadoPagoServicio.PENDIENTE);
         pago = pagoRepository.saveAndFlush(pago);
 
@@ -693,6 +694,25 @@ public class PagoServicioServiceImpl implements PagoServicioService {
             if (correoDestino == null || correoDestino.isBlank()) {
                 return false;
             }
+            String legend = resolverLegendPago(pago);
+            if (legend != null && !legend.isBlank()) {
+                return emailService.enviarTicketCompra(
+                        correoDestino,
+                        nombreTitular,
+                        tipoOperacion,
+                        pago.getNombreServicio(),
+                        pago.getNombreProducto(),
+                        MaskingUtils.enmascararReferencia(pago.getReferencia()),
+                        pago.getMonto(),
+                        pago.getUpc(),
+                        pago.getFolioTransaccionGp(),
+                        pago.getFolioAutorizacion(),
+                        MaskingUtils.enmascararCuenta(cuenta != null ? cuenta.getNumeroCuenta() : null),
+                        saldoRestante,
+                        pago.getCreadoEn(),
+                        legend
+                );
+            }
             return emailService.enviarTicketCompra(
                     correoDestino,
                     nombreTitular,
@@ -715,6 +735,36 @@ public class PagoServicioServiceImpl implements PagoServicioService {
         }
     }
 
+    private String resolverLegendPago(PagoServicioEntity pago) {
+        if (pago == null) {
+            return null;
+        }
+        String propia = normalizarLegend(pago.getLegend());
+        if (propia != null) {
+            return propia;
+        }
+        if (pago.getIdProducto() == null || pago.getIdProducto().isBlank()) {
+            return null;
+        }
+        try {
+            Integer idProducto = Integer.parseInt(pago.getIdProducto().trim());
+            return productoRepository.findByIdProducto(idProducto)
+                    .map(ProductoEntity::getLegend)
+                    .map(PagoServicioServiceImpl::normalizarLegend)
+                    .orElse(null);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String normalizarLegend(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String limpia = raw.replaceAll("\\s+", " ").trim();
+        return limpia.isEmpty() ? null : limpia;
+    }
+
     private PagoServicioResponse toResponse(PagoServicioEntity p, BigDecimal saldo, String mensaje) {
         return toResponse(p, p.getCuenta().getNumeroCuenta(), saldo, mensaje);
     }
@@ -735,7 +785,8 @@ public class PagoServicioServiceImpl implements PagoServicioService {
                 p.getFolioTransaccionGp(),
                 saldo,
                 mensaje,
-                p.getCreadoEn()
+                p.getCreadoEn(),
+                resolverLegendPago(p)
         );
     }
 }

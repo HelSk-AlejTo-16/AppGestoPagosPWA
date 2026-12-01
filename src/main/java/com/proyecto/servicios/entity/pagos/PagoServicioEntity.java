@@ -66,6 +66,9 @@ public class PagoServicioEntity {
     @Column(name = "folio_transaccion_gp", length = 100)
     private String folioTransaccionGp;
 
+    @Column(name = "legend", columnDefinition = "TEXT")
+    private String legend;
+
     @Column(name = "creado_en", nullable = false, updatable = false)
     private OffsetDateTime creadoEn;
 
