@@ -109,6 +109,28 @@ public class AuthServiceImpl implements AuthService {
                 && !usuario.getPlataformaActiva().equalsIgnoreCase(plataforma);
 
         String ticketTemporal = jwtService.generarTicket2FA(usuario.getCorreo(), plataforma);
+        String metodoSolicitado = request.obtenerMetodo2faNormalizado();
+
+        if ("EMAIL".equals(metodoSolicitado)) {
+            String codigoOtp = generarCodigoOtp();
+            usuario.setCodigo2fa(codigoOtp);
+            usuario.setExpiracion2fa(OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(5));
+            usuarioRepository.save(usuario);
+
+            boolean correoEnviado = emailService.enviarCodigo2fa(usuario.getCorreo(), codigoOtp, plataforma);
+            log.info("[EMAIL 2FA LOGIN] Ticket 2FA generado para {} (Plataforma: {}, CorreoEnviado={})",
+                    InputSanitizer.sanitizarParaLog(usuario.getCorreo()),
+                    InputSanitizer.sanitizarParaLog(plataforma),
+                    correoEnviado);
+
+            return LoginResponse.para2fa(
+                    ticketTemporal,
+                    300,
+                    sesionActivaPrevia,
+                    usuario.getPlataformaActiva(),
+                    null
+            );
+        }
 
         if (!usuario.isTotpHabilitado()) {
             if (usuario.getTotpSecret() == null || usuario.getTotpSecret().isBlank()) {
@@ -164,7 +186,12 @@ public class AuthServiceImpl implements AuthService {
         Usuario usuario = usuarioRepository.findByCorreoIgnoreCase(correo)
                 .orElseThrow(() -> new AccesoNoAutorizadoException("USUARIO_NO_ENCONTRADO", "Usuario no encontrado.", 401));
 
-        validarCodigoTotpConBloqueo(usuario, request.codigoOtp());
+        boolean esEmail = "EMAIL".equals(request.obtenerMetodo2faNormalizado());
+        if (esEmail) {
+            validarCodigoOtpConBloqueo(usuario, request.codigoOtp());
+        } else {
+            validarCodigoTotpConBloqueo(usuario, request.codigoOtp());
+        }
 
         // Control de Sesión Única Concurrente (Web vs Móvil)
         if (usuario.getIdSesionActiva() != null && usuario.getPlataformaActiva() != null
@@ -179,7 +206,7 @@ public class AuthServiceImpl implements AuthService {
             log.info("Expulsando sesión previa en {} para usuario {}", usuario.getPlataformaActiva(), correo);
         }
 
-        // Registrar nueva sesión única y marcar TOTP como vinculado si era primer acceso
+        // Registrar nueva sesión única y marcar TOTP como vinculado si se validó con app autenticadora
         String nuevaSesionId = UUID.randomUUID().toString();
         usuario.setIdSesionActiva(nuevaSesionId);
         usuario.setPlataformaActiva(plataforma);
@@ -188,7 +215,7 @@ public class AuthServiceImpl implements AuthService {
         usuario.setExpiracion2fa(null);
         usuario.setIntentosFallidos(0);
         usuario.setFechaBloqueo(null);
-        if (!usuario.isTotpHabilitado()) {
+        if (!esEmail && !usuario.isTotpHabilitado()) {
             usuario.setTotpHabilitado(true);
             usuario.setTotpConfiguradoEn(OffsetDateTime.now(ZoneOffset.UTC));
         }
@@ -224,6 +251,23 @@ public class AuthServiceImpl implements AuthService {
                 && !usuario.getPlataformaActiva().equalsIgnoreCase(plataforma);
 
         String nuevoTicket = jwtService.generarTicket2FA(correo, plataforma);
+        String metodoSolicitado = request.obtenerMetodo2faNormalizado();
+
+        if ("EMAIL".equals(metodoSolicitado)) {
+            verificarCooldownReenvio(usuario);
+            String codigoOtp = generarCodigoOtp();
+            usuario.setCodigo2fa(codigoOtp);
+            usuario.setExpiracion2fa(OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(5));
+            usuarioRepository.save(usuario);
+            emailService.enviarCodigo2fa(usuario.getCorreo(), codigoOtp, plataforma);
+            return LoginResponse.para2fa(
+                    nuevoTicket,
+                    300,
+                    sesionActivaPrevia,
+                    usuario.getPlataformaActiva(),
+                    null
+            );
+        }
 
         if (!usuario.isTotpHabilitado()) {
             if (usuario.getTotpSecret() == null || usuario.getTotpSecret().isBlank()) {

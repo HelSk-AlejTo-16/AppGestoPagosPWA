@@ -8,6 +8,7 @@ import com.proyecto.servicios.entity.pagos.PagoServicioEntity;
 import com.proyecto.servicios.exception.AccesoNoAutorizadoException;
 import com.proyecto.servicios.exception.BusinessConflictException;
 import com.proyecto.servicios.exception.ErrorValidacionException;
+import com.proyecto.servicios.exception.GestoPagoAuthException;
 import com.proyecto.servicios.exception.GestoPagoTimeoutException;
 import com.proyecto.servicios.exception.RecursoNoEncontradoException;
 import com.proyecto.servicios.model.cliente.PaginaResponse;
@@ -21,6 +22,7 @@ import com.proyecto.servicios.repositorys.cliente.CuentaBancariaRepository;
 import com.proyecto.servicios.repositorys.cliente.UsuarioRepository;
 import com.proyecto.servicios.repositorys.gestopago.ProductoPostgresRepository;
 import com.proyecto.servicios.repositorys.pagos.PagoServicioRepository;
+import com.proyecto.servicios.service.EmailService;
 import com.proyecto.servicios.service.GestoPagoTxCommunicationService;
 import com.proyecto.servicios.service.PagoServicioService;
 import com.proyecto.servicios.util.MaskingUtils;
@@ -28,6 +30,7 @@ import com.proyecto.servicios.util.ReferenciaValidator;
 import com.proyecto.servicios.util.UpcGenerator;
 import jakarta.persistence.criteria.Predicate;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -56,6 +59,7 @@ public class PagoServicioServiceImpl implements PagoServicioService {
     private final ProductoPostgresRepository productoRepository;
     private final GestoPagoTxCommunicationService txCommunicationService;
     private final PasswordEncoder passwordEncoder;
+    private final EmailService emailService;
 
     public PagoServicioServiceImpl(PagoServicioRepository pagoRepository,
                                   CuentaBancariaRepository cuentaRepository,
@@ -63,12 +67,25 @@ public class PagoServicioServiceImpl implements PagoServicioService {
                                   ProductoPostgresRepository productoRepository,
                                   GestoPagoTxCommunicationService txCommunicationService,
                                   PasswordEncoder passwordEncoder) {
+        this(pagoRepository, cuentaRepository, usuarioRepository, productoRepository,
+                txCommunicationService, passwordEncoder, null);
+    }
+
+    @Autowired
+    public PagoServicioServiceImpl(PagoServicioRepository pagoRepository,
+                                  CuentaBancariaRepository cuentaRepository,
+                                  UsuarioRepository usuarioRepository,
+                                  ProductoPostgresRepository productoRepository,
+                                  GestoPagoTxCommunicationService txCommunicationService,
+                                  PasswordEncoder passwordEncoder,
+                                  EmailService emailService) {
         this.pagoRepository = pagoRepository;
         this.cuentaRepository = cuentaRepository;
         this.usuarioRepository = usuarioRepository;
         this.productoRepository = productoRepository;
         this.txCommunicationService = txCommunicationService;
         this.passwordEncoder = passwordEncoder;
+        this.emailService = emailService;
     }
 
     @Override
@@ -96,6 +113,8 @@ public class PagoServicioServiceImpl implements PagoServicioService {
                 request.referencia(),
                 request.monto(),
                 producto,
+                correoUsuarioAutenticado,
+                "Pago de Servicio",
                 "Pago de servicio realizado con éxito."
         );
     }
@@ -125,6 +144,8 @@ public class PagoServicioServiceImpl implements PagoServicioService {
                 request.telefono(),
                 request.monto(),
                 producto,
+                correoUsuarioAutenticado,
+                "Recarga Telefónica",
                 "Recarga telefónica realizada con éxito."
         );
     }
@@ -136,6 +157,8 @@ public class PagoServicioServiceImpl implements PagoServicioService {
             String referenciaODestino,
             BigDecimal monto,
             ProductoEntity producto,
+            String correoUsuarioAutenticado,
+            String tipoOperacion,
             String mensajeExito
     ) {
         String cuentaEnmascarada = MaskingUtils.enmascararCuenta(cuenta.getNumeroCuenta());
@@ -214,8 +237,19 @@ public class PagoServicioServiceImpl implements PagoServicioService {
             pagoRepository.save(pago);
 
             throw new GestoPagoTimeoutException(
-                    "El proveedor del servicio no respondió a tiempo. Tu transacción (UPC: " + upc + ") quedó registrada en proceso de verificación para salvaguardar tus fondos.",
+                    "Error de GestoPago: la plataforma de pagos no respondió a tiempo. Tu transacción (UPC: " + upc + ") quedó en verificación para proteger tus fondos.",
                     timeoutEx
+            );
+        } catch (GestoPagoAuthException authEx) {
+            log.error("Error de autenticación con GestoPago para UPC {}: {}", upc, authEx.getMessage());
+            cuentaRepository.abonarSaldo(cuenta.getIdBancaria(), monto);
+            pago.setEstado(EstadoPagoServicio.RECHAZADO);
+            pago.setMensajeProveedor("Error de autenticación GestoPago: " + authEx.getMessage());
+            pagoRepository.save(pago);
+
+            throw new BusinessConflictException(
+                    "GESTOPAGO_AUTH_ERROR",
+                    "Error de GestoPago: no fue posible autenticar la operación con la plataforma de pagos. Tu saldo ha sido reembolsado automáticamente a tu cuenta."
             );
         } catch (Exception commEx) {
             // Falla de red previa a conexión: aplicar compensación / rollback inmediato
@@ -227,7 +261,7 @@ public class PagoServicioServiceImpl implements PagoServicioService {
 
             throw new BusinessConflictException(
                     "ERROR_COMUNICACION",
-                    "No fue posible establecer comunicación con el proveedor en este momento. Tu saldo ha sido reembolsado en su totalidad."
+                    "Error de GestoPago: no fue posible conectar con la plataforma de pagos en este momento. Tu saldo ha sido reembolsado automáticamente a tu cuenta."
             );
         }
 
@@ -242,7 +276,17 @@ public class PagoServicioServiceImpl implements PagoServicioService {
             pago.setMensajeProveedor(gpResponse.getTexto() != null ? gpResponse.getTexto() : "APROBADA");
             pago = pagoRepository.save(pago);
 
-            return toResponse(pago, saldoRestante, mensajeExito);
+            boolean ticketEnviado = enviarTicketCorreoSeguro(
+                    pago,
+                    correoUsuarioAutenticado,
+                    tipoOperacion,
+                    saldoRestante
+            );
+            String mensajeFinal = ticketEnviado
+                    ? mensajeExito + " Enviamos el ticket digital a tu correo electrónico."
+                    : mensajeExito;
+
+            return toResponse(pago, saldoRestante, mensajeFinal);
         } else {
             // COMPENSACIÓN INMEDIATA (ROLLBACK) POR RECHAZO DEL PROVEEDOR
             String motivo = gpResponse != null && gpResponse.getTexto() != null ? gpResponse.getTexto() : "Transacción declinada por carrier";
@@ -261,10 +305,11 @@ public class PagoServicioServiceImpl implements PagoServicioService {
                     || motivo.toLowerCase(Locale.ROOT).contains("duplicad")
                     || motivo.contains("sendTx_duplicated");
 
+            String motivoSeguro = sanitizarMotivoGestoPago(motivo);
             String codigoExcepcion = esDuplicado ? "sendTx_duplicated" : "GESTOPAGO_RECHAZADO";
             String mensajeExcepcion = esDuplicado
-                    ? "La compañía proveedora detectó una transacción duplicada para esta referencia. Tu saldo ha sido reembolsado en su totalidad."
-                    : "La transacción no pudo ser completada por la compañía: " + motivo + ". El monto ha sido reembolsado automáticamente a su cuenta.";
+                    ? "Error de GestoPago: la plataforma detectó una transacción duplicada para esta referencia. Tu saldo ha sido reembolsado automáticamente a tu cuenta."
+                    : "Error de GestoPago: " + motivoSeguro + ". El monto ha sido reembolsado automáticamente a tu cuenta.";
 
             throw new BusinessConflictException(codigoExcepcion, mensajeExcepcion);
         }
@@ -324,6 +369,7 @@ public class PagoServicioServiceImpl implements PagoServicioService {
                         .map(CuentaBancaria::getSaldo)
                         .orElse(pago.getCuenta().getSaldo());
                 log.info("Conciliación para UPC {} resuelta como EXITOSO.", upc);
+                enviarTicketCorreoSeguro(pago, null, "Compra", saldoActual);
                 return toResponse(pago, saldoActual, "Conciliación completada: la operación fue confirmada como exitosa.");
             } else {
                 cuentaRepository.abonarSaldo(pago.getCuenta().getIdBancaria(), pago.getMonto());
@@ -375,6 +421,7 @@ public class PagoServicioServiceImpl implements PagoServicioService {
                     .map(CuentaBancaria::getSaldo)
                     .orElse(pago.getCuenta().getSaldo());
             log.info("Conciliación idempotente para UPC {} confirmada como EXITOSO.", upc);
+            enviarTicketCorreoSeguro(pago, null, "Compra", saldoActual);
             return toResponse(pago, saldoActual, "Conciliación completada: la operación fue confirmada como exitosa con el proveedor.");
         } else {
             cuentaRepository.abonarSaldo(pago.getCuenta().getIdBancaria(), pago.getMonto());
@@ -587,6 +634,68 @@ public class PagoServicioServiceImpl implements PagoServicioService {
         }
 
         return cuenta;
+    }
+
+    private String sanitizarMotivoGestoPago(String motivoRaw) {
+        if (motivoRaw == null || motivoRaw.isBlank()) {
+            return "Transacción rechazada por el proveedor";
+        }
+        String trimmed = motivoRaw.trim();
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        if (lower.contains("token") || lower.contains("unauth") || lower.contains("401") || lower.contains("403")) {
+            return "credenciales o acceso de distribuidor rechazados por GestoPago";
+        }
+        if (lower.contains("saldo") || lower.contains("insufficient") || lower.contains("fondos")) {
+            return "saldo insuficiente en el distribuidor de GestoPago";
+        }
+        return trimmed;
+    }
+
+    private boolean enviarTicketCorreoSeguro(
+            PagoServicioEntity pago,
+            String correoRespaldo,
+            String tipoOperacion,
+            BigDecimal saldoRestante
+    ) {
+        if (emailService == null || pago == null) {
+            return false;
+        }
+        try {
+            CuentaBancaria cuenta = pago.getCuenta();
+            String correoDestino = correoRespaldo;
+            String nombreTitular = "Cliente";
+            if (cuenta != null && cuenta.getCliente() != null) {
+                if (cuenta.getCliente().getNombre() != null && !cuenta.getCliente().getNombre().isBlank()) {
+                    nombreTitular = cuenta.getCliente().getNombre().trim();
+                }
+                if ((correoDestino == null || correoDestino.isBlank())
+                        && cuenta.getCliente().getUsuario() != null) {
+                    correoDestino = cuenta.getCliente().getUsuario().getCorreo();
+                }
+            }
+            if (correoDestino == null || correoDestino.isBlank()) {
+                return false;
+            }
+            return emailService.enviarTicketCompra(
+                    correoDestino,
+                    nombreTitular,
+                    tipoOperacion,
+                    pago.getNombreServicio(),
+                    pago.getNombreProducto(),
+                    MaskingUtils.enmascararReferencia(pago.getReferencia()),
+                    pago.getMonto(),
+                    pago.getUpc(),
+                    pago.getFolioTransaccionGp(),
+                    pago.getFolioAutorizacion(),
+                    MaskingUtils.enmascararCuenta(cuenta != null ? cuenta.getNumeroCuenta() : null),
+                    saldoRestante,
+                    pago.getCreadoEn()
+            );
+        } catch (Exception e) {
+            log.warn("No se pudo enviar el ticket digital de compra para UPC {}: {}",
+                    pago.getUpc(), e.getMessage());
+            return false;
+        }
     }
 
     private PagoServicioResponse toResponse(PagoServicioEntity p, BigDecimal saldo, String mensaje) {

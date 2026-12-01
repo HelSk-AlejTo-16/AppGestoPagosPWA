@@ -349,6 +349,72 @@ class AuthServiceImplTest {
     }
 
     @Test
+    @DisplayName("Paso 1 Login con método EMAIL: Envía OTP al correo y devuelve metodo2fa EMAIL sin exponer código")
+    void login_metodoEmail_enviaOtpPorCorreo() {
+        Usuario usuario = usuarioActivo();
+        when(usuarioRepository.findByCorreoIgnoreCase("cliente@example.com")).thenReturn(Optional.of(usuario));
+        when(passwordEncoder.matches("Password123", "hash")).thenReturn(true);
+        when(jwtService.generarTicket2FA("cliente@example.com", "MOVIL")).thenReturn("ticket-email");
+        when(emailService.enviarCodigo2fa(eq("cliente@example.com"), anyString(), eq("MOVIL"))).thenReturn(true);
+
+        LoginResponse response = authService.login(
+                new LoginRequest("cliente@example.com", "Password123", "MOVIL", "EMAIL")
+        );
+
+        assertTrue(response.requiere2fa());
+        assertEquals("EMAIL", response.metodo2fa());
+        assertFalse(response.requiereConfigurarTotp());
+        assertNull(response.codigoOtpSimulado());
+        assertNotNull(usuario.getCodigo2fa());
+        assertEquals(6, usuario.getCodigo2fa().length());
+        verify(emailService).enviarCodigo2fa(eq("cliente@example.com"), anyString(), eq("MOVIL"));
+    }
+
+    @Test
+    @DisplayName("Paso 2 Verificar 2FA con método EMAIL: Valida OTP de correo sin forzar TOTP habilitado")
+    void verificar2fa_metodoEmail_exitoso() {
+        Usuario usuario = usuarioActivo();
+        usuario.setCodigo2fa("654321");
+        usuario.setExpiracion2fa(OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(5));
+        usuario.setTotpHabilitado(false);
+
+        when(jwtService.esToken2FA("ticket-email")).thenReturn(true);
+        when(jwtService.extraerCorreo("ticket-email")).thenReturn("cliente@example.com");
+        when(jwtService.extraerPlataforma("ticket-email")).thenReturn("WEB");
+        when(usuarioRepository.findByCorreoIgnoreCase("cliente@example.com")).thenReturn(Optional.of(usuario));
+        when(jwtService.generarTokenConSesion(eq("cliente@example.com"), eq(false), anyString(), eq("WEB")))
+                .thenReturn("jwt-email");
+
+        LoginResponse response = authService.verificar2fa(
+                new Verificar2faRequest("ticket-email", "654321", false, "EMAIL")
+        );
+
+        assertFalse(response.requiere2fa());
+        assertEquals("jwt-email", response.token());
+        assertFalse(usuario.isTotpHabilitado());
+        assertNull(usuario.getCodigo2fa());
+    }
+
+    @Test
+    @DisplayName("Reenviar 2FA cambiando a EMAIL: Genera nuevo OTP y lo envía al correo")
+    void reenviar2fa_cambioAMetodoEmail_enviaOtp() {
+        Usuario usuario = usuarioActivo();
+        when(jwtService.esToken2FA("ticket-2fa")).thenReturn(true);
+        when(jwtService.extraerCorreo("ticket-2fa")).thenReturn("cliente@example.com");
+        when(jwtService.extraerPlataforma("ticket-2fa")).thenReturn("MOVIL");
+        when(usuarioRepository.findByCorreoIgnoreCase("cliente@example.com")).thenReturn(Optional.of(usuario));
+        when(jwtService.generarTicket2FA("cliente@example.com", "MOVIL")).thenReturn("nuevo-ticket-email");
+        when(emailService.enviarCodigo2fa(eq("cliente@example.com"), anyString(), eq("MOVIL"))).thenReturn(true);
+
+        LoginResponse response = authService.reenviar2fa(new Reenviar2faRequest("ticket-2fa", "EMAIL"));
+
+        assertTrue(response.requiere2fa());
+        assertEquals("EMAIL", response.metodo2fa());
+        assertEquals("nuevo-ticket-email", response.token());
+        verify(emailService).enviarCodigo2fa(eq("cliente@example.com"), anyString(), eq("MOVIL"));
+    }
+
+    @Test
     @DisplayName("Logout: Borra la sesión activa en BD")
     void logout_limpiaSesion() {
         Usuario usuario = usuarioActivo();

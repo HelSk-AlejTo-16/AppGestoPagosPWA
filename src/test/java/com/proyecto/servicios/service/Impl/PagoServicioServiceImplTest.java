@@ -9,6 +9,7 @@ import com.proyecto.servicios.entity.pagos.PagoServicioEntity;
 import com.proyecto.servicios.exception.AccesoNoAutorizadoException;
 import com.proyecto.servicios.exception.BusinessConflictException;
 import com.proyecto.servicios.exception.ErrorValidacionException;
+import com.proyecto.servicios.exception.GestoPagoAuthException;
 import com.proyecto.servicios.exception.GestoPagoTimeoutException;
 import com.proyecto.servicios.model.gestopago.tx.GestoPagoTxResponse;
 import com.proyecto.servicios.model.pagos.PagoConciliacionRequest;
@@ -19,6 +20,7 @@ import com.proyecto.servicios.repositorys.cliente.CuentaBancariaRepository;
 import com.proyecto.servicios.repositorys.cliente.UsuarioRepository;
 import com.proyecto.servicios.repositorys.gestopago.ProductoPostgresRepository;
 import com.proyecto.servicios.repositorys.pagos.PagoServicioRepository;
+import com.proyecto.servicios.service.EmailService;
 import com.proyecto.servicios.service.GestoPagoTxCommunicationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -61,6 +63,9 @@ class PagoServicioServiceImplTest {
 
     @Mock
     private PasswordEncoder passwordEncoder;
+
+    @Mock
+    private EmailService emailService;
 
     @InjectMocks
     private PagoServicioServiceImpl pagoService;
@@ -339,6 +344,7 @@ class PagoServicioServiceImplTest {
                 pagoService.procesarPago(request, correo));
 
         assertEquals("GESTOPAGO_RECHAZADO", ex.getCodigo());
+        assertTrue(ex.getMessage().contains("Error de GestoPago"));
         assertTrue(ex.getMessage().contains("reembolsado automáticamente"));
 
         // VERIFICACIÓN CLAVE: Se ejecutó el abono / rollback de compensación
@@ -349,6 +355,37 @@ class PagoServicioServiceImplTest {
         verify(pagoRepository).save(captor.capture());
         assertEquals(EstadoPagoServicio.RECHAZADO, captor.getValue().getEstado());
         assertEquals("05", captor.getValue().getCodigoRespuestaProveedor());
+    }
+
+    @Test
+    @DisplayName("Fallo de autenticación GestoPago: debe hacer rollback e informar Error de GestoPago")
+    void testProcesarPago_AuthGestoPago_AplicaRollbackEInformaErrorGestoPago() {
+        PagoServicioRequest request = new PagoServicioRequest(
+                numCuenta, "Password123", "1", "11", "CFE123456789", new BigDecimal("100.00")
+        );
+
+        when(usuarioRepository.findByCorreoIgnoreCase(correo)).thenReturn(Optional.of(usuarioMock));
+        when(passwordEncoder.matches("Password123", usuarioMock.getPassword())).thenReturn(true);
+        when(cuentaRepository.findByNumeroCuenta(numCuenta)).thenReturn(Optional.of(cuentaMock));
+        when(productoRepository.findByIdProducto(11)).thenReturn(Optional.of(productoServicioMock));
+        when(cuentaRepository.debitarSaldo(eq(cuentaMock.getIdBancaria()), eq(new BigDecimal("100.00")))).thenReturn(1);
+        when(cuentaRepository.findById(cuentaMock.getIdBancaria())).thenReturn(Optional.of(cuentaMock));
+        when(pagoRepository.saveAndFlush(any(PagoServicioEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        when(txCommunicationService.ejecutarTransaccion(anyString(), anyString(), anyString(), any(), anyString()))
+                .thenThrow(new GestoPagoAuthException("Token inválido", null));
+
+        BusinessConflictException ex = assertThrows(BusinessConflictException.class, () ->
+                pagoService.procesarPago(request, correo));
+
+        assertEquals("GESTOPAGO_AUTH_ERROR", ex.getCodigo());
+        assertTrue(ex.getMessage().contains("Error de GestoPago"));
+        assertTrue(ex.getMessage().contains("reembolsado automáticamente"));
+        verify(cuentaRepository).abonarSaldo(eq(cuentaMock.getIdBancaria()), eq(new BigDecimal("100.00")));
+
+        ArgumentCaptor<PagoServicioEntity> captor = ArgumentCaptor.forClass(PagoServicioEntity.class);
+        verify(pagoRepository).save(captor.capture());
+        assertEquals(EstadoPagoServicio.RECHAZADO, captor.getValue().getEstado());
     }
 
     @Test
@@ -563,6 +600,81 @@ class PagoServicioServiceImplTest {
         PagoConciliacionRequest request = new PagoConciliacionRequest("UPC-CONC-03", null, null, null, null);
 
         PagoServicioResponse response = pagoService.conciliarPago(request, correo, false);
+
+        assertEquals(EstadoPagoServicio.EXITOSO, response.estado());
+        verify(cuentaRepository, never()).abonarSaldo(any(), any());
+    }
+
+    @Test
+    @DisplayName("Compra aprobada: debe enviar ticket digital al correo del usuario")
+    void testProcesarPago_Exitoso_EnviaTicketPorCorreo() {
+        PagoServicioRequest request = new PagoServicioRequest(
+                numCuenta, "MiPassword123", "1", "11", "CFE123456789", new BigDecimal("100.00")
+        );
+
+        when(usuarioRepository.findByCorreoIgnoreCase(correo)).thenReturn(Optional.of(usuarioMock));
+        when(passwordEncoder.matches("MiPassword123", usuarioMock.getPassword())).thenReturn(true);
+        when(cuentaRepository.findByNumeroCuenta(numCuenta)).thenReturn(Optional.of(cuentaMock));
+        when(productoRepository.findByIdProducto(11)).thenReturn(Optional.of(productoServicioMock));
+        when(cuentaRepository.debitarSaldo(eq(cuentaMock.getIdBancaria()), eq(new BigDecimal("100.00")))).thenReturn(1);
+        when(cuentaRepository.findById(cuentaMock.getIdBancaria())).thenReturn(Optional.of(cuentaMock));
+        when(pagoRepository.saveAndFlush(any(PagoServicioEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(pagoRepository.save(any(PagoServicioEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        GestoPagoTxResponse gpResponse = new GestoPagoTxResponse();
+        gpResponse.setCodigo("01");
+        gpResponse.setFolio("GP-999");
+        gpResponse.setAutorizacion("AUTH-999");
+        gpResponse.setTexto("APROBADA");
+        when(txCommunicationService.ejecutarTransaccion(anyString(), anyString(), anyString(), any(), anyString()))
+                .thenReturn(gpResponse);
+        when(emailService.enviarTicketCompra(
+                eq(correo), anyString(), eq("Pago de Servicio"), eq("CFE"), eq("CFE Suministrador"),
+                anyString(), eq(new BigDecimal("100.00")), anyString(), eq("GP-999"), eq("AUTH-999"),
+                anyString(), any(), any()
+        )).thenReturn(true);
+
+        PagoServicioResponse response = pagoService.procesarPago(request, correo);
+
+        assertEquals(EstadoPagoServicio.EXITOSO, response.estado());
+        assertTrue(response.mensaje().contains("ticket digital"));
+        verify(emailService).enviarTicketCompra(
+                eq(correo), anyString(), eq("Pago de Servicio"), eq("CFE"), eq("CFE Suministrador"),
+                anyString(), eq(new BigDecimal("100.00")), anyString(), eq("GP-999"), eq("AUTH-999"),
+                anyString(), any(), any()
+        );
+    }
+
+    @Test
+    @DisplayName("Fallo al enviar ticket por correo: no debe revertir una compra ya aprobada")
+    void testProcesarPago_FalloCorreoTicket_NoRevierteCompra() {
+        PagoServicioRequest request = new PagoServicioRequest(
+                numCuenta, "MiPassword123", "1", "11", "CFE123456789", new BigDecimal("100.00")
+        );
+
+        when(usuarioRepository.findByCorreoIgnoreCase(correo)).thenReturn(Optional.of(usuarioMock));
+        when(passwordEncoder.matches("MiPassword123", usuarioMock.getPassword())).thenReturn(true);
+        when(cuentaRepository.findByNumeroCuenta(numCuenta)).thenReturn(Optional.of(cuentaMock));
+        when(productoRepository.findByIdProducto(11)).thenReturn(Optional.of(productoServicioMock));
+        when(cuentaRepository.debitarSaldo(eq(cuentaMock.getIdBancaria()), eq(new BigDecimal("100.00")))).thenReturn(1);
+        when(cuentaRepository.findById(cuentaMock.getIdBancaria())).thenReturn(Optional.of(cuentaMock));
+        when(pagoRepository.saveAndFlush(any(PagoServicioEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(pagoRepository.save(any(PagoServicioEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        GestoPagoTxResponse gpResponse = new GestoPagoTxResponse();
+        gpResponse.setCodigo("01");
+        gpResponse.setFolio("GP-100");
+        gpResponse.setAutorizacion("AUTH-100");
+        gpResponse.setTexto("APROBADA");
+        when(txCommunicationService.ejecutarTransaccion(anyString(), anyString(), anyString(), any(), anyString()))
+                .thenReturn(gpResponse);
+        when(emailService.enviarTicketCompra(
+                anyString(), anyString(), anyString(), anyString(), anyString(),
+                anyString(), any(), anyString(), anyString(), anyString(),
+                anyString(), any(), any()
+        )).thenThrow(new RuntimeException("SMTP caído"));
+
+        PagoServicioResponse response = pagoService.procesarPago(request, correo);
 
         assertEquals(EstadoPagoServicio.EXITOSO, response.estado());
         verify(cuentaRepository, never()).abonarSaldo(any(), any());

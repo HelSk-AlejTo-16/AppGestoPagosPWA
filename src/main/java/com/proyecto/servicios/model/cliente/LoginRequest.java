@@ -24,10 +24,24 @@ public record LoginRequest(
 
         @Size(max = 20, message = "La plataforma no puede exceder 20 caracteres")
         @Pattern(regexp = "(?i)^(MOVIL|WEB|ESCRITORIO)?$", message = "Plataforma no válida")
-        String plataforma
+        String plataforma,
+
+        @Size(max = 20, message = "El método de verificación no puede exceder 20 caracteres")
+        @Pattern(regexp = "(?i)^(TOTP|EMAIL)?$", message = "Método de autenticación 2FA no válido")
+        String metodo2fa
 ) {
     public LoginRequest(String correo, String password) {
-        this(correo, password, "MOVIL");
+        this(correo, password, "MOVIL", null);
+    }
+
+    public LoginRequest(String correo, String password, String plataforma) {
+        this(correo, password, plataforma, null);
+    }
+
+    public String obtenerMetodo2faNormalizado() {
+        return "EMAIL".equalsIgnoreCase(metodo2fa != null ? metodo2fa.trim() : "")
+                ? "EMAIL"
+                : "TOTP";
     }
 
     public String obtenerPlataformaNormalizada() {
