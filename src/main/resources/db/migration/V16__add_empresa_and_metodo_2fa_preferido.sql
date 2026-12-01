@@ -1,0 +1,5 @@
+ALTER TABLE informacion_laboral
+    ADD COLUMN IF NOT EXISTS empresa VARCHAR(120);
+
+ALTER TABLE usuarios
+    ADD COLUMN IF NOT EXISTS metodo_2fa_preferido VARCHAR(20) NOT NULL DEFAULT 'TOTP';

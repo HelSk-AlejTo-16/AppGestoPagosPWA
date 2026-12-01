@@ -4,6 +4,7 @@ import com.proyecto.servicios.entity.cliente.Usuario;
 import com.proyecto.servicios.exception.AccesoNoAutorizadoException;
 import com.proyecto.servicios.exception.ErrorValidacionException;
 import com.proyecto.servicios.exception.RecursoNoEncontradoException;
+import com.proyecto.servicios.model.cliente.Metodo2faRequest;
 import com.proyecto.servicios.model.cliente.PasswordUpdateRequest;
 import com.proyecto.servicios.model.cliente.PasswordPolicy;
 import com.proyecto.servicios.model.cliente.TotpConfirmarRequest;
@@ -165,6 +166,22 @@ public class UsuarioServiceImpl implements UsuarioService {
         return toResponse(usuarioRepository.save(usuario));
     }
 
+    @Override
+    public UsuarioResponse actualizarMetodo2faPreferido(String correoAutenticado, Metodo2faRequest request) {
+        Usuario usuario = usuarioRepository.findByCorreoIgnoreCase(correoAutenticado)
+                .orElseThrow(() -> new RecursoNoEncontradoException(
+                        "USUARIO_NO_ENCONTRADO", "No se encontró el usuario solicitado."));
+
+        if (!usuario.isActivo() || (usuario.getCliente() != null && !usuario.getCliente().isActivo())) {
+            throw new AccesoNoAutorizadoException(
+                    "USUARIO_INACTIVO", "Un usuario inactivo no puede realizar esta operación.", 403
+            );
+        }
+
+        usuario.setMetodo2faPreferido(request.normalizado());
+        return toResponse(usuarioRepository.save(usuario));
+    }
+
     private UUID idDe(String correoAutenticado) {
         return usuarioRepository.findByCorreoIgnoreCase(correoAutenticado)
                 .map(Usuario::getIdUsuario)
@@ -196,7 +213,8 @@ public class UsuarioServiceImpl implements UsuarioService {
                 usuario.isActivo(),
                 usuario.getFechaCreacion(),
                 usuario.getFechaActualizacion(),
-                usuario.isTotpHabilitado()
+                usuario.isTotpHabilitado(),
+                usuario.getMetodo2faPreferido() != null ? usuario.getMetodo2faPreferido() : "TOTP"
         );
     }
 }

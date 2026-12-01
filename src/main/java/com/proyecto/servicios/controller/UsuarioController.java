@@ -1,6 +1,7 @@
 package com.proyecto.servicios.controller;
 
 import com.proyecto.servicios.model.GenericResponse;
+import com.proyecto.servicios.model.cliente.Metodo2faRequest;
 import com.proyecto.servicios.model.cliente.PasswordUpdateRequest;
 import com.proyecto.servicios.model.cliente.TotpConfirmarRequest;
 import com.proyecto.servicios.model.cliente.TotpIniciarRequest;
@@ -67,5 +68,12 @@ public class UsuarioController {
                                                                         @Valid @RequestBody TotpConfirmarRequest request) {
         return ResponseEntity.ok(GenericResponse.ok("App de autenticación vinculada correctamente.",
                 usuarioService.confirmarReconfiguracionTotp(authentication.getName(), request)));
+    }
+
+    @PutMapping("/me/metodo-2fa")
+    public ResponseEntity<GenericResponse> actualizarMetodo2faPreferido(Authentication authentication,
+                                                                        @Valid @RequestBody Metodo2faRequest request) {
+        return ResponseEntity.ok(GenericResponse.ok("Método de verificación 2FA actualizado correctamente.",
+                usuarioService.actualizarMetodo2faPreferido(authentication.getName(), request)));
     }
 }

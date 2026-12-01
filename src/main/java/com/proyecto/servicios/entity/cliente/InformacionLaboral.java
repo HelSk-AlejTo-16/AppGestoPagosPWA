@@ -33,4 +33,7 @@ public class InformacionLaboral {
 
     @Column(name = "ocupacion", nullable = false, length = 100)
     private String ocupacion;
+
+    @Column(name = "empresa", length = 120)
+    private String empresa;
 }

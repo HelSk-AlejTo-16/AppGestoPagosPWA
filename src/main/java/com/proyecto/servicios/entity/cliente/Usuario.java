@@ -73,6 +73,9 @@ public class Usuario {
     @Column(name = "totp_configurado_en")
     private OffsetDateTime totpConfiguradoEn;
 
+    @Column(name = "metodo_2fa_preferido", nullable = false, length = 20)
+    private String metodo2faPreferido = "TOTP";
+
     @Column(name = "id_sesion_activa", length = 100)
     private String idSesionActiva;
 

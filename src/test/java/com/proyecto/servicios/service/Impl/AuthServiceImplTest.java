@@ -349,6 +349,25 @@ class AuthServiceImplTest {
     }
 
     @Test
+    @DisplayName("Paso 1 Login sin metodo2fa explícito: Usa metodo2faPreferido EMAIL guardado en el usuario")
+    void login_sinMetodoExplicito_usaPreferenciaGuardadaDelUsuario() {
+        Usuario usuario = usuarioActivo();
+        usuario.setMetodo2faPreferido("EMAIL");
+        when(usuarioRepository.findByCorreoIgnoreCase("cliente@example.com")).thenReturn(Optional.of(usuario));
+        when(passwordEncoder.matches("Password123", "hash")).thenReturn(true);
+        when(jwtService.generarTicket2FA("cliente@example.com", "WEB")).thenReturn("ticket-pref-email");
+        when(emailService.enviarCodigo2fa(eq("cliente@example.com"), anyString(), eq("WEB"))).thenReturn(true);
+
+        LoginResponse response = authService.login(
+                new LoginRequest("cliente@example.com", "Password123", "WEB")
+        );
+
+        assertTrue(response.requiere2fa());
+        assertEquals("EMAIL", response.metodo2fa());
+        verify(emailService).enviarCodigo2fa(eq("cliente@example.com"), anyString(), eq("WEB"));
+    }
+
+    @Test
     @DisplayName("Paso 1 Login con método EMAIL: Envía OTP al correo y devuelve metodo2fa EMAIL sin exponer código")
     void login_metodoEmail_enviaOtpPorCorreo() {
         Usuario usuario = usuarioActivo();

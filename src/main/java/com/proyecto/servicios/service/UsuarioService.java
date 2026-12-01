@@ -1,5 +1,6 @@
 package com.proyecto.servicios.service;
 
+import com.proyecto.servicios.model.cliente.Metodo2faRequest;
 import com.proyecto.servicios.model.cliente.PasswordUpdateRequest;
 import com.proyecto.servicios.model.cliente.TotpConfirmarRequest;
 import com.proyecto.servicios.model.cliente.TotpIniciarRequest;
@@ -29,4 +30,6 @@ public interface UsuarioService {
     TotpSetupResponse iniciarReconfiguracionTotp(String correoAutenticado, TotpIniciarRequest request);
 
     UsuarioResponse confirmarReconfiguracionTotp(String correoAutenticado, TotpConfirmarRequest request);
+
+    UsuarioResponse actualizarMetodo2faPreferido(String correoAutenticado, Metodo2faRequest request);
 }
