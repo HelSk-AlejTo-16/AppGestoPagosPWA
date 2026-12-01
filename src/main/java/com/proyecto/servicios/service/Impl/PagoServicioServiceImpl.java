@@ -278,6 +278,7 @@ public class PagoServicioServiceImpl implements PagoServicioService {
 
             boolean ticketEnviado = enviarTicketCorreoSeguro(
                     pago,
+                    cuenta,
                     correoUsuarioAutenticado,
                     tipoOperacion,
                     saldoRestante
@@ -286,7 +287,7 @@ public class PagoServicioServiceImpl implements PagoServicioService {
                     ? mensajeExito + " Enviamos el ticket digital a tu correo electrónico."
                     : mensajeExito;
 
-            return toResponse(pago, saldoRestante, mensajeFinal);
+            return toResponse(pago, cuenta.getNumeroCuenta(), saldoRestante, mensajeFinal);
         } else {
             // COMPENSACIÓN INMEDIATA (ROLLBACK) POR RECHAZO DEL PROVEEDOR
             String motivo = gpResponse != null && gpResponse.getTexto() != null ? gpResponse.getTexto() : "Transacción declinada por carrier";
@@ -657,11 +658,27 @@ public class PagoServicioServiceImpl implements PagoServicioService {
             String tipoOperacion,
             BigDecimal saldoRestante
     ) {
+        return enviarTicketCorreoSeguro(
+                pago,
+                pago != null ? pago.getCuenta() : null,
+                correoRespaldo,
+                tipoOperacion,
+                saldoRestante
+        );
+    }
+
+    private boolean enviarTicketCorreoSeguro(
+            PagoServicioEntity pago,
+            CuentaBancaria cuentaRespaldo,
+            String correoRespaldo,
+            String tipoOperacion,
+            BigDecimal saldoRestante
+    ) {
         if (emailService == null || pago == null) {
             return false;
         }
         try {
-            CuentaBancaria cuenta = pago.getCuenta();
+            CuentaBancaria cuenta = cuentaRespaldo != null ? cuentaRespaldo : pago.getCuenta();
             String correoDestino = correoRespaldo;
             String nombreTitular = "Cliente";
             if (cuenta != null && cuenta.getCliente() != null) {
@@ -699,9 +716,13 @@ public class PagoServicioServiceImpl implements PagoServicioService {
     }
 
     private PagoServicioResponse toResponse(PagoServicioEntity p, BigDecimal saldo, String mensaje) {
+        return toResponse(p, p.getCuenta().getNumeroCuenta(), saldo, mensaje);
+    }
+
+    private PagoServicioResponse toResponse(PagoServicioEntity p, String numeroCuenta, BigDecimal saldo, String mensaje) {
         return new PagoServicioResponse(
                 p.getIdPago(),
-                p.getCuenta().getNumeroCuenta(),
+                numeroCuenta,
                 p.getIdServicio(),
                 p.getIdProducto(),
                 p.getNombreServicio(),
