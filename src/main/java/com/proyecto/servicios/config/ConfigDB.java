@@ -48,11 +48,12 @@ public class ConfigDB {
         config.setJdbcUrl(env.getRequiredProperty("spring.datasource.url"));
         config.setPassword(env.getRequiredProperty("spring.datasource.password"));
         config.setUsername(env.getRequiredProperty("spring.datasource.username"));
-        config.setMaximumPoolSize(10);
-        config.setMaxLifetime(1800000);
-        config.setConnectionTimeout(5000);
+        config.setMaximumPoolSize(env.getProperty("spring.datasource.hikari.maximum-pool-size", Integer.class, 5));
+        config.setMaxLifetime(env.getProperty("spring.datasource.hikari.max-lifetime", Long.class, 600000L));
+        config.setIdleTimeout(env.getProperty("spring.datasource.hikari.idle-timeout", Long.class, 300000L));
+        config.setConnectionTimeout(env.getProperty("spring.datasource.hikari.connection-timeout", Long.class, 15000L));
         config.setValidationTimeout(5000);
-        config.setMinimumIdle(2);
+        config.setMinimumIdle(env.getProperty("spring.datasource.hikari.minimum-idle", Integer.class, 1));
         config.setConnectionTestQuery("SELECT 1");
         config.setPoolName("sfDatasource");
         return new HikariDataSource(config);
