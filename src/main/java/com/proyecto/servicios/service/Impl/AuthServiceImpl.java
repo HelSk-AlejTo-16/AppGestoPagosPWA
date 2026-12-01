@@ -109,7 +109,9 @@ public class AuthServiceImpl implements AuthService {
                 && !usuario.getPlataformaActiva().equalsIgnoreCase(plataforma);
 
         String ticketTemporal = jwtService.generarTicket2FA(usuario.getCorreo(), plataforma);
-        String metodoSolicitado = request.obtenerMetodo2faNormalizado();
+        String metodoSolicitado = (request.metodo2fa() != null && !request.metodo2fa().isBlank())
+                ? request.obtenerMetodo2faNormalizado()
+                : ("EMAIL".equalsIgnoreCase(usuario.getMetodo2faPreferido()) ? "EMAIL" : "TOTP");
 
         if ("EMAIL".equals(metodoSolicitado)) {
             String codigoOtp = generarCodigoOtp();

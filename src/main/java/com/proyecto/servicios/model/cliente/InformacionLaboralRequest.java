@@ -30,7 +30,19 @@ public class InformacionLaboralRequest {
     @TextoSeguro
     private String ocupacion;
 
+    @Size(max = 120, message = "La empresa no puede exceder los 120 caracteres")
+    @Pattern(
+            regexp = "(?:|^[\\p{L}\\p{N} .,#°º/()&-]{2,120}$)",
+            message = "El nombre de la empresa debe tener entre 2 y 120 caracteres válidos"
+    )
+    @TextoSeguro
+    private String empresa;
+
     public void setOcupacion(String ocupacion) {
         this.ocupacion = InputSanitizer.sanitizarTexto(ocupacion);
+    }
+
+    public void setEmpresa(String empresa) {
+        this.empresa = InputSanitizer.sanitizarTexto(empresa);
     }
 }
