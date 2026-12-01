@@ -221,7 +221,7 @@ public class GestoPagoCatalogSyncTask {
             pgEntity.setTipoFront(dto.getTipoFront());
             pgEntity.setTipoReferencia(dto.getTipoReferencia());
             pgEntity.setHasDigitoVerificador(dto.getHasDigitoVerificador() != null && dto.getHasDigitoVerificador());
-            pgEntity.setLegend(dto.getLegend());
+            pgEntity.setLegend(limpiarLegend(dto.getLegend()));
             pgEntity.setActivo(true);
             entidadesPorGuardar.put(dto.getIdProducto(), pgEntity);
         }
@@ -259,7 +259,7 @@ public class GestoPagoCatalogSyncTask {
                 mongoDoc.setTipoFront(dto.getTipoFront());
                 mongoDoc.setTipoReferencia(dto.getTipoReferencia());
                 mongoDoc.setHasDigitoVerificador(dto.getHasDigitoVerificador() != null && dto.getHasDigitoVerificador());
-                mongoDoc.setLegend(dto.getLegend());
+                mongoDoc.setLegend(limpiarLegend(dto.getLegend()));
                 mongoDoc.setActivo(true);
                 documentosPorGuardar.put(dto.getIdProducto(), mongoDoc);
             }
@@ -271,5 +271,13 @@ public class GestoPagoCatalogSyncTask {
             log.warn("Catálogo sincronizado en PostgreSQL; MongoDB no estuvo disponible en este ciclo ({}).",
                     mongoEx.getClass().getSimpleName());
         }
+    }
+
+    private static String limpiarLegend(String legend) {
+        if (legend == null) {
+            return null;
+        }
+        String limpia = legend.replaceAll("\\s+", " ").trim();
+        return limpia.isEmpty() ? null : limpia;
     }
 }
