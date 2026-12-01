@@ -4,6 +4,8 @@ import com.proyecto.servicios.model.GenericResponse;
 import com.proyecto.servicios.model.cliente.ClienteActualizarRequest;
 import com.proyecto.servicios.model.cliente.ClienteBusquedaRequest;
 import com.proyecto.servicios.model.cliente.ClienteRegistroRequest;
+import com.proyecto.servicios.model.cliente.DisponibilidadRegistroRequest;
+import com.proyecto.servicios.model.cliente.DisponibilidadRegistroResponse;
 import com.proyecto.servicios.service.ClienteService;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
@@ -37,6 +39,14 @@ public class ClienteController {
     public ResponseEntity<GenericResponse> registrar(@Valid @RequestBody ClienteRegistroRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(GenericResponse.ok("Cliente registrado correctamente.", clienteService.registrar(request)));
+    }
+
+    @PostMapping("/disponibilidad")
+    @Operation(summary = "Verifica disponibilidad de correo, CURP o RFC durante el registro", security = {})
+    public ResponseEntity<GenericResponse> verificarDisponibilidad(
+            @Valid @RequestBody DisponibilidadRegistroRequest request) {
+        DisponibilidadRegistroResponse res = clienteService.verificarDisponibilidad(request);
+        return ResponseEntity.ok(GenericResponse.ok(res.mensaje(), res));
     }
 
     @GetMapping("/me")
